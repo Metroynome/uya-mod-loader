@@ -12,4 +12,5 @@ forge.pal campaign,local
 # musicplayer.pal campaign,local
 modmenu.ntscj campaign
 bios-warning.ntscj campaign
+forge.ntscj campaign
 # musicplayer.ntscj campaign
