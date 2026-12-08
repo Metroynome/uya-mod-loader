@@ -1,0 +1,54 @@
+#ifndef UYA_FORGE_ADDRESSES_H
+#define UYA_FORGE_ADDRESSES_H
+
+#if UYA_MODULE_REGION == 2
+#define BOOT_SITE (0x00381568)
+#define BOOT_ORIGINAL (0x0c0e8fdc)
+#define BOOT_MULTIPLAYER (0x00398128)
+#define BOOT_EXEC (0x003980a0)
+#define MULTIPLAYER_ARGS (0x001ebe00)
+#define LEVEL_ID (0x001f83a8)
+#define SCENE_READY (0x00245848)
+#define LANDING_UPDATE (0x006b0c90)
+#define CREATE_GAME (0x006ac860)
+#define UI_MANAGER (0x00247914)
+#define NET_INFO (0x001a5cc0)
+#define GAME_SETTINGS (0x00241640)
+#define GAME_MODE (0x00240628)
+#define MODE_PRESET (0x0019ae90)
+#define CAMPAIGN_LEVEL (0x001d545c)
+#elif UYA_MODULE_REGION == 3
+#define BOOT_SITE (0x0038b790)
+#define BOOT_ORIGINAL (0x0c0eb850)
+#define CAMPAIGN_LEVEL (0x001de75c)
+#else
+#define BOOT_SITE (0x00381590)
+#define BOOT_ORIGINAL (0x0c0e8f8c)
+#define BOOT_MULTIPLAYER (0x00398040)
+#define BOOT_EXEC (0x00397fb8)
+#define MULTIPLAYER_ARGS (0x001ebf80)
+#define LEVEL_ID (0x001f8528)
+#define SCENE_READY (0x002459c8)
+#define LANDING_UPDATE (0x006ae328)
+#define CREATE_GAME (0x006a9f10)
+#define UI_MANAGER (0x00247a74)
+#define NET_INFO (0x001a5e40)
+#define GAME_SETTINGS (0x002417c0)
+#define GAME_MODE (0x002407a8)
+#define MODE_PRESET (0x0019afd0)
+#define CAMPAIGN_LEVEL (0x001d545c)
+#endif
+
+#define WORD(address) (*(volatile u32*)(address))
+#ifdef FORGE_MULTIPLAYER
+#define BOOT_JUMP (0x08000000 | (BOOT_MULTIPLAYER >> 2))
+#define UI_POINTERS (0x01c5c064)
+#define UI_ACTIVE (0x01c5c110)
+#define BOOT_EXEC_CALL (BOOT_MULTIPLAYER + 0x4c)
+#define BOOT_PARSED_OPTIONS (0x001d551d)
+#ifndef FORGE_MODE_PRESET
+#define FORGE_MODE_PRESET(mode) ((void (*)(int))MODE_PRESET)(mode)
+#endif
+#endif
+
+#endif

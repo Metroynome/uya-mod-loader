@@ -17,7 +17,7 @@ No build tools or libraries are needed to play.
 
 Release defaults include Mod Menu, BIOS Warning, Map Loader, and Forge where supported,
 without tests/examples. NTSC-J supports campaign only. Forge is bundled for
-NTSC-U/PAL, enabled with `campaign,local`. When upgrading to v2, replace older modules with
+NTSC-U/PAL with `campaign,local`, and NTSC-J with `campaign`. When upgrading to v2, replace older modules with
 compatible version-4 binaries.
 
 ## Optional Music Player
@@ -47,6 +47,9 @@ To use Music Player online on NTSC-U/PAL, add `online` to its contexts and
 Mod Menu's contexts. Keep expanded RAM enabled.
 
 ## Forge map testing
+
+Campaign Forge can travel between campaign areas or load a selected area from
+boot on NTSC-U, PAL and NTSC-J. Japanese Forge includes no multiplayer backend.
 
 Forge can boot straight to Local Play staging, reload/hop retail or custom maps,
 and choose Siege, CTF, or Deathmatch. In-game mode changes wait for the next

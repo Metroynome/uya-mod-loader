@@ -8,7 +8,7 @@ command -v "${EE_PREFIX:-ee-}gcc" >/dev/null
 
 LIBRAC3_DIR=${LIBRAC3_DIR:-/opt/uya-mod-loader-deps/librac3}
 LIBUYA_DIR=${LIBUYA_DIR:-/opt/uya-mod-loader-deps/horizon-uya-patch/libuya}
-LIBRAC3_REF=${LIBRAC3_REF:-f94863cf16b7d41624ed46655e9d55f67b115c3b}
+LIBRAC3_REF=${LIBRAC3_REF:-c21f44778d290c6b72e11bce1519a95cf792bb24}
 LIBUYA_REF=${LIBUYA_REF:-20e271da78a37974f354e0dca49dd1fbd60b2c20}
 export LIBRAC3_DIR LIBUYA_DIR
 

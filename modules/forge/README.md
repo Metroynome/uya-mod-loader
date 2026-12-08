@@ -1,18 +1,41 @@
 # Forge
 
-Forge provides Local Play map-testing controls for NTSC-U and PAL. It uses Map
-Loader to reload or change maps without leaving the current game. No changes
+Forge provides campaign travel for NTSC-U, PAL and NTSC-J, plus Local Play
+map-testing controls for NTSC-U/PAL. It uses Map Loader to reload or change multiplayer maps. No changes
 to Horizon Forge v2 are included; its developer can integrate the documented
 [PINE command interface](PINE.md).
 
 ## Setup and use
 
+Forge is organized into `campaign/` (campaign catalog and selector),
+`multiplayer/` (Local Play settings, shortcuts and Free Cam), and `shared/`
+(boot handoff, travel routing and PINE mailbox). All sections build together
+by default as one Forge module. NTSC-J includes campaign and shared support;
+its unverified multiplayer backend remains excluded.
+
+To build a single section with the existing Make workflow:
+
+```sh
+make module NAME=forge REGION=ntscu FORGE_SECTIONS=campaign
+make module NAME=forge REGION=ntscu FORGE_SECTIONS=multiplayer
+make module NAME=forge REGION=ntscu FORGE_SECTIONS=all
+```
+
+Each section has its own `Makefile.defs` with its objects and compile define.
+Shared support always builds. A multiplayer-only build retains boot-to-Local-Play;
+a campaign-only build omits Local Play and Free Cam. Requests for an omitted
+destination return the inactive-backend error. Section changes rebuild the
+affected objects without requiring a manual clean. PAL uses the same options.
+Use `REGION=ntscj` for Japanese campaign builds. Multiplayer-only builds support
+NTSC-U/PAL.
+
 Forge and its dependencies are enabled in NTSC-U/PAL releases. For a custom
 module list, use these entries in `uya/config/modules.txt`:
 
 ```text
-modmenu local
-maploader local
+modmenu campaign,local
+maploader.ntscu local
+maploader.pal local
 forge campaign,local
 ```
 
@@ -57,6 +80,23 @@ holding it reloads once, and it does not toggle Free Cam.
 Hops use the existing game session and settings, with player recreation and HUD
 setup. They are full loading transitions, not seamless geometry updates or a
 promise to preserve transient player state, scores, or timers.
+
+## Campaign travel
+
+In campaign or at the boot menu, Forge provides a Campaign Area selector and
+Load Selected Area action. It includes separately loaded mission areas and
+Vid-Comics. Native story routing and the current session's progression still
+apply; boot travel uses retail's built-in new-game data. Individual challenge
+objectives do not have a universal mission index like Deadlocked's.
+
+PINE command 8 can travel directly from boot to campaign or a Local Play
+retail/custom map. Its destination byte is 0 for the current mode, 1 for
+campaign, or 2 for Local Play. At boot, 0 returns an error requesting an explicit
+choice. See [PINE.md](PINE.md) for the version-3 mailbox and examples.
+
+Campaign entry points and regional level tables live in librac3's `level.c`.
+Source builds need that library update; when using an older Docker image,
+pass `LIBRAC3_DIR` pointing to the updated checkout mounted in the container.
 
 ## Free Cam
 
@@ -126,13 +166,15 @@ editor remains separate.
 
 ## Support and limitations
 
+- Campaign area travel and boot-to-campaign on the catalogued retail versions:
+  NTSC-U 1.00 (SCUS-97353), PAL 1.00 (SCES-52456), and NTSC-J 1.03 (SCPS-15084).
 - Local Play staging and gameplay base overlays **40–49**, NTSC-U/PAL.
-- No campaign, online, NTSC-J, or split-screen hopping.
+- No online, NTSC-J multiplayer, or split-screen hopping.
 - No automatic file watching, build-triggered reload, or position restoration.
 - Map assets must pass Map Loader validation. Do not update files during a scan
   or load. A failure after teardown may require restarting the game.
-- Mod Menu is optional for commands; Map Loader is required for map commands,
-  but not Enter Local Play. Unavailable
+- Mod Menu is optional for commands; Map Loader is required for multiplayer map
+  commands, but not campaign travel or Enter Local Play. Unavailable
   dependencies disable actions rather than enabling unsupported transitions.
 
 Live NTSC-U tests covered Temple of Shaar reloads, hops to Bakisi Mini, repeated
@@ -181,4 +223,4 @@ not a proposed replacement protocol.
 
 Map filename stems now accept up to 128 ASCII characters (plus the NUL terminator).
 Update Forge, Map Loader, and `mods/utils/mapscan.irx` together, then cold-boot.
-External clients must use [PINE protocol v2](PINE.md); the v1 field offsets are incompatible.
+External clients must use [PINE protocol v3](PINE.md); the v1 field offsets are incompatible.

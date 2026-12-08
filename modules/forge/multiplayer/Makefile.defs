@@ -1,0 +1,8 @@
+ifneq ($(REGION),ntscj)
+LIBRARY = libuya
+MODE = both
+EE_OBJS += multiplayer/local.o multiplayer/freecam.o
+EE_CFLAGS += -DFORGE_MULTIPLAYER
+# Boot-to-Local-Play also runs in the campaign executable.
+EE_LDFLAGS += -Wl,--wrap=memset
+endif

@@ -1,15 +1,58 @@
-# Forge PINE interface v2
+# Forge PINE interface v3
 
 Forge owns a **168-byte, 16-byte-aligned mailbox in its module BSS**.
 There is no fixed mailbox address or loader-owned reservation.
-Use PINE EE memory reads/writes; this is not a host-process pointer. Forge v2
+Use PINE EE memory reads/writes; this is not a host-process pointer. Forge
 needs no plugin-specific transport. The Forge mod consumes commands on its
 normal game-thread update. No editor source changes are included here.
 
 Enable `forge campaign,local`, `maploader local`, and optionally `modmenu` in modules.txt.
-The protocol works without Mod Menu. Currently supported: NTSC-U and PAL Local Play
-staging and supported in-match overlays 40-49. Command 1 can also enter Local Play from the boot menu. Online, loaded campaign levels,
-and transitions do not accept new commands.
+The protocol works without Mod Menu. Campaign areas and boot-to-campaign support
+NTSC-U, PAL and NTSC-J. Local Play staging and supported in-match overlays 40-49
+support NTSC-U/PAL.
+Online and loading transitions do not accept new work.
+
+The default build includes both backends on NTSC-U/PAL and campaign on NTSC-J.
+Section-specific builds may omit
+campaign or Local Play; requests for an omitted destination return error 8,
+and the boot-to-Local-Play capability is absent from campaign-only builds.
+See [README.md](README.md) for `FORGE_SECTIONS` build options.
+
+## Travel directly to a destination
+
+Command **8** selects and loads a destination in one operation. Write its
+destination byte at `M + 0xa5`, the map argument to the existing filename field,
+then submit the request ID last:
+
+| Destination | Meaning |
+| --- | --- |
+| 0 | Use the current campaign or Local Play mode |
+| 1 | Campaign |
+| 2 | Local Play |
+
+At boot, `0` is rejected with error **10**: **Choose Campaign or Local Play
+before loading a map.** Values other than 0–2 are rejected with error 11.
+Explicit destinations work at boot or within that same loaded mode; they do
+not tear down an active game to switch between campaign and multiplayer.
+
+For campaign, filename is a decimal level ID, for example `"3"` for Phoenix or
+`"26"` for Kerwan's separately loaded Ranger area. Forge's campaign tab lists
+the supported areas, including Vid-Comics and the Ratchet/Clank Holostar areas.
+This uses normal story routing; it does not invent a Deadlocked-style mission
+index or alter individual arena/ranger challenge objectives. At boot it starts
+from the game's built-in new-game data; inside campaign it retains the current
+session's progression. Forge does not request a memory-card save for travel.
+
+For Local Play, filename is a decimal retail ID (`"40"`–`"49"`) or a custom-map
+filename stem such as `"aquadome"`. From boot, Forge enters staging, selects the
+map, then starts it. In staging it selects and starts; in gameplay it hops.
+Custom targets refresh the catalog first. The existing optional gameMode byte
+chooses Siege/CTF/Deathmatch and is ignored for campaign.
+
+Command 8 uses capability **bit 0**, `FORGE_CAP_TRAVEL`, because the legacy
+one-byte command mask already uses bits 1–7. The destination byte resets to 0
+after an accepted request. Rediscover the mailbox across the multiplayer ELF
+handoff and continue watching the same request ID; do not resubmit it.
 
 ## Quick guide: send a command
 
@@ -25,7 +68,7 @@ Every command uses this same procedure:
    `2` for a running game, `3` for the boot menu. Wait for any previous command or menu-triggered
    scan/load to finish. Do not send during a transition.
 2. Check the one-byte capabilities field at `M + 0x1e`:
-   `(capabilities & (1 << command)) != 0` must be true.
+   `(capabilities & (command == 8 ? 1 : (1 << command))) != 0` must be true.
 3. Write the command number as **one byte** to `M + 0x1f`.
 4. Optionally write the game mode as **one byte** to `M + 0x23`: `0` Siege,
    `1` CTF, or `2` Deathmatch. Omitted means Siege; see below.
@@ -192,7 +235,7 @@ No memory scan is needed. All pointers are 32-bit little-endian EE addresses.
    `1` at +`0x04`, size `16` at +`0x08`, and the mailbox pointer at
    +`0x0c`. The C declaration is `forgeExports_t` in `modules/forge/include/forge.h`.
 5. Require a 16-byte-aligned mailbox entirely within Forge's address/size range.
-   Check mailbox magic `0x32475246` (`FRG2`), 16-bit version `2`, and 16-bit size `168`.
+   Check mailbox magic `0x32475246` (`FRG2`), 16-bit version `3`, and 16-bit size `168`.
    Re-read discovery pointers and the table entry to detect a restart during
    discovery. Verify heartbeat at mailbox + `0x08` advances, then check
    availability, context and capability bits before submitting work.
@@ -228,15 +271,16 @@ The mailbox is 168 bytes (was 172) while accepting 128 filename characters.
 | 0x14 | 4 | completedId | Game: most recently completed request |
 | 0x18 | 4 | rejectedId | Game: most recently rejected request |
 | 0x1c | 1 | available | Game: Map Loader or boot backend available |
-| 0x1d | 1 | context | Game: 0 unavailable, 1 staging, 2 game, 3 boot menu |
-| 0x1e | 1 | capabilities | Game: bit `(1 << command)` |
+| 0x1d | 1 | context | Game: 0 unavailable, 1 staging, 2 game, 3 boot menu, 4 campaign |
+| 0x1e | 1 | capabilities | Game: bits 1–7 for commands 1–7; bit 0 for travel |
 | 0x1f | 1 | command | Host: command number |
 | 0x20 | 1 | state | Game: accepted operation state |
 | 0x21 | 1 | error | Game: accepted operation error |
 | 0x22 | 1 | rejectError | Game: rejected operation error |
 | 0x23 | 1 | gameMode | Host: 0 Siege (default), 1 CTF, 2 Deathmatch |
 | 0x24 | 129 | filename | Host: up to 128 ASCII characters plus NUL |
-| 0xa5 | 3 | padding | Zero; do not write |
+| 0xa5 | 1 | destination | Host: 0 current mode, 1 campaign, 2 Local Play |
+| 0xa6 | 2 | padding | Zero; do not write |
 
 Write `command` as **one byte**, not a 32-bit word: adjacent bytes belong to the
 game. Write filename separately, then the aligned 32-bit request ID last.
@@ -252,6 +296,7 @@ game. Write filename separately, then the aligned 32-bit request ID last.
 | 5 | Select/load retail map | Clear custom override and select retail base | Hop to retail base |
 | 6 | Start Game | Start with the selected map/settings | Reject |
 | 7 | Reload current map | Reject | Reload the current retail/custom map |
+| 8 | Travel | Select and start destination | Hop; also supported in campaign and at boot |
 
 Start Game takes no filename. Select a map with command 3 or 4 first if needed,
 wait for that request to finish, then submit command 6 with a new ID. Retail maps
@@ -261,7 +306,8 @@ and reports completion only when gameplay is ready. It preserves the game's
 normal roster, settings, overlay selection and HUD initialization. The callback
 is signature-checked; unavailable code or invalid selected map files reject the
 request. Leaving staging before execution cancels it. It cannot start online games.
-Capabilities are `0x02` at boot (command 1 only), `0x7c` in staging, and `0xbc` in game.
+Capabilities include travel: `0x03` at boot, `0x7d` in staging, `0xbd` in
+Local Play gameplay, and `0x01` in a supported campaign area.
 
 Command 5 (`FORGE_SELECT_RETAIL`) uses the existing filename field as a
 NUL-terminated **decimal base-map ID**, for example `"43"`. Exactly `40` through
@@ -315,7 +361,8 @@ completion marker again around status reads if submitting consecutive requests.
 
 States: 0 idle, 1 scanning, 2 loading/queued transition, 3 complete, 4 failed.
 Errors: 0 none, 1 wrong context, 2 busy, 3 unknown command, 4 invalid filename,
-5 map not found, 6 scan failure, 7 selection/loading/HUD failure, 8 inactive, 9 invalid game mode.
+5 map not found, 6 scan failure, 7 selection/loading/HUD failure, 8 inactive,
+9 invalid game mode, 10 choose Campaign or Local Play, 11 invalid destination value.
 Rejected requests have separate ID/error fields and do not replace the accepted operation.
 
 Leaving Local Play cancels pending map responses. Command 1 carries its request
@@ -329,6 +376,18 @@ and establish a new session after loading a savestate. No network authentication
 is implemented here; access control belongs to the emulator's PINE endpoint.
 
 ## Verification
+
+Version-3 NTSC-U PINE checks completed boot → Phoenix, current-mode Phoenix →
+Florana, boot → Bakisi Deathmatch, and current-mode → Aquatos Aquadome
+Deathmatch. Boot with destination 0 returned error 10. The campaign selector
+was visible in the live menu. NTSC-U and PAL Forge builds and low/expanded-RAM
+relocation comparisons passed. Japanese boot → Phoenix and current-mode →
+Florana also completed, and the user confirmed gameplay, HUD and the campaign
+selector. All 34 campaign overlay entry points per region were checked against
+the extracted binaries, including their level-change bodies and level globals.
+PAL boot → Phoenix and current-mode → Florana also completed with state 3,
+error 0; the user confirmed gameplay, HUD and the campaign selector. Multiplayer
+remains limited to NTSC-U/PAL.
 
 Protocol-v2 layout, 128-character names, and unterminated-name rejection are
 covered by native checks, along with explicit/default mode values and invalid
@@ -345,5 +404,5 @@ starts, reloads, and hops, including the custom loading-screen name fix.
 Earlier map-transition tests used MCP debugger reads/writes to the EE mailbox;
 the mode tests above used PCSX2's PINE endpoint. Forge v2 editor integration
 still needs verification. Temple of Shaar's PAL loading
-failure remains unresolved; campaign, online, NTSC-J, and split-screen hopping
+failure remains unresolved; online, NTSC-J multiplayer, and split-screen hopping
 are unsupported. See [Forge support notes](README.md#support-and-limitations).

@@ -84,8 +84,9 @@ or replacing binaries.
   It can boot directly to Local Play staging, select Siege/CTF/Deathmatch, and
   save Chargeboots, Infinite Ammo, and custom-map Quick Load options. PINE
   selection/start/reload requests accept an optional mode byte (default Siege).
-  Supports NTSC-U/PAL Local Play bases 40–49; split-screen and NTSC-J hopping
-  are disabled. Editor-side Forge v2 integration remains separate.
+  Campaign area travel and boot-to-campaign support NTSC-U/PAL/NTSC-J.
+  Local Play supports NTSC-U/PAL bases 40–49; split-screen and NTSC-J multiplayer
+  hopping are disabled. Editor-side Forge v2 integration remains separate.
 - **[Bots](modules/bots/README.md):** 0-7 training bots in Local Play or hosted online games, with Idle as the default
   behavior. Remembers selections between games/reloads without saving a file.
   Online support preserves the original local training behavior.
@@ -100,7 +101,8 @@ or replacing binaries.
   `multiplayer-test` are available in source, excluded from release packages.
 
 Release defaults are controlled by [release/modules.txt](release/modules.txt).
-Forge is enabled for NTSC-U/PAL. Boot to Local Play defaults to OFF, so normal
+Forge supports NTSC-U/PAL campaign and Local Play, plus NTSC-J campaign.
+Boot to Local Play defaults to OFF, so normal
 startup is preserved; its PINE command can still enter staging. Quick Load
 defaults to OFF and only speeds up custom maps.
 

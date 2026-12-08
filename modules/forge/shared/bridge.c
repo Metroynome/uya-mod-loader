@@ -1,17 +1,14 @@
 /* PINE only writes data; commands execute here on the normal module tick. */
 #include "modules/forge/include/forge.h"
-
-int forgeBootAvailable(void);
-int forgeBootRequest(u32 requestId);
-u32 forgeBootState(void);
-void forgeSetGameMode(u8 mode);
+#include "travel.h"
+#include "forge.h"
 
 /* Part of Forge's BSS and module memory size, not a loader reservation.
  * PINE follows the module discovery header and exports table; see PINE.md. */
 volatile forgeMailbox_t forgeMailbox __attribute__((aligned(16)));
 const forgeExports_t moduleExports UYA_MODULE_EXPORTS = {FORGE_EXPORTS_MAGIC, 1, sizeof(forgeExports_t), &forgeMailbox};
 static u32 lastRequestId, activeRequestId;
-static int bootRequest;
+static int bootRequest; /* 0 Map Loader, 1 boot-to-staging, 2 destination travel. */
 static const u8 stagingCommands = (1 << FORGE_REFRESH) | (1 << FORGE_SELECT) |
 	                             (1 << FORGE_REFRESH_SELECT) | (1 << FORGE_SELECT_RETAIL) |
 	                             (1 << FORGE_START_GAME);
@@ -24,7 +21,8 @@ void forgeBridgeDisable(void)
 	mailbox->available = mailbox->capabilities = mailbox->context = 0;
 	/* Entering multiplayer briefly crosses an unavailable front-end context.
 	 * Keep this one operation pending until native staging is actually ready. */
-	if (activeRequestId && !(bootRequest && forgeBootState() == FORGE_LOADING)) {
+	if (activeRequestId && !(bootRequest == 1 && forgeBootState() == FORGE_LOADING) &&
+	    !(bootRequest == 2 && forgeTravelState() == FORGE_LOADING)) {
 		mailbox->state = FORGE_FAILED;
 		mailbox->error = FORGE_ERROR_INACTIVE;
 		mailbox->completedId = activeRequestId;
@@ -51,9 +49,9 @@ void forgeBridgeResume(u32 requestId)
 {
 	volatile forgeMailbox_t* mailbox = FORGE_MAILBOX;
 	lastRequestId = activeRequestId = requestId;
-	bootRequest = 1;
+	bootRequest = forgeTravelBootName() ? 2 : 1;
 	mailbox->requestId = mailbox->acceptedId = requestId;
-	mailbox->command = FORGE_LOCAL_PLAY;
+	mailbox->command = bootRequest == 2 ? FORGE_TRAVEL : FORGE_LOCAL_PLAY;
 	mailbox->state = FORGE_LOADING;
 }
 
@@ -61,19 +59,29 @@ void forgeBridgeTick(const mapHopApi_t* hopApi)
 {
 	volatile forgeMailbox_t* mailbox = FORGE_MAILBOX;
 	u32 id, command, i;
-	u8 gameMode;
+	u8 gameMode, destination;
 	char name[FORGE_FILENAME_SIZE];
 	int error;
 	int bootAvailable = forgeBootAvailable();
 	++mailbox->heartbeat;
-	mailbox->available = bootAvailable || hopApi != 0;
+	mailbox->available = bootAvailable || forgeTravelAvailable() || hopApi != 0;
 	mailbox->context = bootAvailable ? FORGE_CONTEXT_BOOT :
+	                   forgeTravelCampaign() ? FORGE_CONTEXT_CAMPAIGN :
 	                   hopApi ? hopApi->context() : FORGE_CONTEXT_UNAVAILABLE;
 	mailbox->capabilities = mailbox->context == FORGE_CONTEXT_STAGING ? stagingCommands :
 	                  mailbox->context == FORGE_CONTEXT_GAME ? gameCommands :
-	                  mailbox->context == FORGE_CONTEXT_BOOT ? (1 << FORGE_LOCAL_PLAY) : 0;
+	                  0;
+#ifdef FORGE_MULTIPLAYER
+	if (mailbox->context == FORGE_CONTEXT_BOOT)
+		mailbox->capabilities |= (1 << FORGE_LOCAL_PLAY);
+#endif
+	if (forgeTravelAvailable())
+		mailbox->capabilities |= FORGE_CAP_TRAVEL;
 	if (activeRequestId) {
-		if (bootRequest) {
+		if (bootRequest == 2) {
+			mailbox->state = forgeTravelState();
+			mailbox->error = forgeTravelError();
+		} else if (bootRequest) {
 			mailbox->state = forgeBootState();
 			mailbox->error = mailbox->state == FORGE_FAILED ? FORGE_ERROR_LOAD : 0;
 		} else {
@@ -91,6 +99,7 @@ void forgeBridgeTick(const mapHopApi_t* hopApi)
 		return;
 	command = mailbox->command;
 	gameMode = mailbox->gameMode;
+	destination = mailbox->destination;
 	for (i = 0; i < sizeof(name); ++i)
 		name[i] = mailbox->filename[i];
 	if (id != mailbox->requestId)
@@ -98,14 +107,17 @@ void forgeBridgeTick(const mapHopApi_t* hopApi)
 	lastRequestId = id;
 	for (i = 0; i < sizeof(name) && name[i]; ++i)
 		;
-	if ((command == FORGE_SELECT || command == FORGE_REFRESH_SELECT || command == FORGE_SELECT_RETAIL) &&
+	if ((command == FORGE_SELECT || command == FORGE_REFRESH_SELECT || command == FORGE_SELECT_RETAIL ||
+	     command == FORGE_TRAVEL) &&
 	    i == sizeof(name)) {
 		mailbox->rejectError = FORGE_ERROR_NAME;
 		mailbox->rejectedId = id;
 		return;
 	}
-	if (activeRequestId)
+	if (activeRequestId || forgeTravelState() == FORGE_LOADING)
 		error = FORGE_ERROR_BUSY;
+	else if (command == FORGE_TRAVEL)
+		error = forgeTravelRequest(destination, name, gameMode, id);
 	else if (command >= FORGE_SELECT && command <= FORGE_RELOAD && gameMode > FORGE_MODE_DM)
 		error = FORGE_ERROR_MODE;
 	else if (command == FORGE_LOCAL_PLAY)
@@ -124,10 +136,11 @@ void forgeBridgeTick(const mapHopApi_t* hopApi)
 	if (command >= FORGE_SELECT && command <= FORGE_RELOAD)
 		forgeSetGameMode(gameMode);
 	mailbox->gameMode = FORGE_MODE_SIEGE;
+	mailbox->destination = FORGE_DEST_CURRENT;
 	mailbox->acceptedId = id;
 	activeRequestId = id;
-	bootRequest = command == FORGE_LOCAL_PLAY;
-	mailbox->state = bootRequest ? forgeBootState() : hopApi->state();
+	bootRequest = command == FORGE_TRAVEL ? 2 : command == FORGE_LOCAL_PLAY;
+	mailbox->state = bootRequest == 2 ? forgeTravelState() : bootRequest ? forgeBootState() : hopApi->state();
 	mailbox->error = 0;
 	if (mailbox->state == FORGE_COMPLETE || mailbox->state == FORGE_FAILED) {
 		mailbox->completedId = id;

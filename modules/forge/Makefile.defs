@@ -1,13 +1,24 @@
-# Module settings; shared build rules are in ../../Makefile.eeglobal.
-LIBRARY = libuya
-MODE = both
-REGIONS = ntscu pal
-EE_OBJS = main.o bridge.o freecam.o campaign-library.o
-# Select the correct library CRT while this module crosses the ELF boundary.
-EE_LDFLAGS += -Wl,--wrap=memset
+# Build all backends by default. Use FORGE_SECTIONS=campaign or multiplayer
+# to omit the other backend; shared support remains included.
+FORGE_SECTIONS ?= all
+LIBRARY = librac3
+MODE = campaign
+REGIONS = ntscu pal ntscj
+EE_OBJS = main.o
 
-# Namespace librac3's entry points so both game libraries can coexist.
-build/$(REGION)/modules/forge/campaign-library.o: modules/forge/Makefile.defs
-	$(MAKE) -f Makefile.eeglobal MODULE=modules/forge REGION=$(REGION) IMAGE_LIBRARY=librac3 build/$(REGION)/libraries/librac3/lib/librac3$(REGION).a
-	@mkdir -p $(@D)
-	$(EE_OBJCOPY) --prefix-symbols=campaign_ build/$(REGION)/libraries/librac3/obj/functions.o $@
+ifneq ($(filter all campaign,$(FORGE_SECTIONS)),)
+include $(MODULE)/campaign/Makefile.defs
+else
+REGIONS = ntscu pal
+endif
+ifneq ($(filter all multiplayer,$(FORGE_SECTIONS)),)
+include $(MODULE)/multiplayer/Makefile.defs
+endif
+ifeq ($(filter all campaign multiplayer,$(FORGE_SECTIONS)),)
+$(error FORGE_SECTIONS must select all, campaign or multiplayer)
+endif
+include $(MODULE)/shared/Makefile.defs
+
+# Section defines change shared code too. Do not reuse objects from another
+# section selection when switching builds without cleaning first.
+$(addprefix build/$(REGION)/modules/forge/,$(EE_OBJS)): FORCE

@@ -11,7 +11,8 @@
 /* Module-owned little-endian EE mailbox. Only request fields belong to the host.
  * Write command/name first, requestId last. One request at a time. */
 #define FORGE_MAILBOX_MAGIC   (0x32475246)
-#define FORGE_MAILBOX_VERSION (2)
+#define FORGE_MAILBOX_VERSION (3)
+#define FORGE_CAP_TRAVEL (1)
 #define FORGE_FILENAME_SIZE   (129)
 
 #ifndef FORGE_MAILBOX
@@ -26,14 +27,22 @@ typedef enum forgeCommand {
 	FORGE_REFRESH_SELECT = 4,
 	FORGE_SELECT_RETAIL = 5,
 	FORGE_START_GAME = 6,
-	FORGE_RELOAD = 7
+	FORGE_RELOAD = 7,
+	FORGE_TRAVEL = 8
 } forgeCommand_e;
+
+typedef enum forgeDestination {
+	FORGE_DEST_CURRENT,
+	FORGE_DEST_CAMPAIGN,
+	FORGE_DEST_LOCAL_PLAY
+} forgeDestination_e;
 
 typedef enum forgeContext {
 	FORGE_CONTEXT_UNAVAILABLE,
 	FORGE_CONTEXT_STAGING,
 	FORGE_CONTEXT_GAME,
-	FORGE_CONTEXT_BOOT
+	FORGE_CONTEXT_BOOT,
+	FORGE_CONTEXT_CAMPAIGN
 } forgeContext_e;
 
 typedef enum forgeGameMode {
@@ -59,7 +68,9 @@ typedef enum forgeError {
 	FORGE_ERROR_SCAN = 6,
 	FORGE_ERROR_LOAD = 7,
 	FORGE_ERROR_INACTIVE = 8,
-	FORGE_ERROR_MODE = 9
+	FORGE_ERROR_MODE = 9,
+	FORGE_ERROR_CHOOSE_DESTINATION = 10,
+	FORGE_ERROR_DESTINATION = 11
 } forgeError_e;
 
 /* Forge owns the capability; inactive modules must return false. */
@@ -104,7 +115,8 @@ typedef struct forgeMailbox {
 	/* 0x22 */ u8 rejectError;
 	/* 0x23 */ u8 gameMode; /* Request: 0 Siege (default), 1 CTF, 2 Deathmatch. */
 	/* 0x24 */ char filename[FORGE_FILENAME_SIZE];
-	/* 0xa5 */ u8 padding[3];
+	/* 0xa5 */ u8 destination; /* 0 current, 1 campaign, 2 Local Play. */
+	/* 0xa6 */ u8 padding[2];
 } forgeMailbox_t;
 
 /* Offsets are for 32-bit EE pointers. Export discovery remains version 1. */

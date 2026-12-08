@@ -1,0 +1,7 @@
+EE_OBJS += campaign/travel.o campaign/library.o
+EE_CFLAGS += -DFORGE_CAMPAIGN
+
+build/$(REGION)/modules/forge/campaign/library.o: modules/forge/campaign/Makefile.defs FORCE
+	$(MAKE) -f Makefile.eeglobal MODULE=modules/forge REGION=$(REGION) IMAGE_LIBRARY=librac3 build/$(REGION)/libraries/librac3/lib/librac3$(REGION).a
+	@mkdir -p $(@D)
+	$(EE_OBJCOPY) --prefix-symbols=campaign_ build/$(REGION)/libraries/librac3/obj/level.o $@

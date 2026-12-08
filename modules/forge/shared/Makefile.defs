@@ -1,0 +1,7 @@
+EE_OBJS += shared/boot.o shared/bridge.o shared/route.o shared/campaign-crt.o
+
+# Namespace campaign CRT entry points alongside the multiplayer library.
+build/$(REGION)/modules/forge/shared/campaign-crt.o: modules/forge/shared/Makefile.defs FORCE
+	$(MAKE) -f Makefile.eeglobal MODULE=modules/forge REGION=$(REGION) IMAGE_LIBRARY=librac3 build/$(REGION)/libraries/librac3/lib/librac3$(REGION).a
+	@mkdir -p $(@D)
+	$(EE_OBJCOPY) --prefix-symbols=campaign_ build/$(REGION)/libraries/librac3/obj/functions.o $@

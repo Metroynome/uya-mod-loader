@@ -56,7 +56,8 @@ all requests completed with state 3/error 0 and the expected level IDs.
 Live reads confirmed the original jr ra / stack restore at 12C994 during
 campaign boot and 139E94 in multiplayer. The user confirmed gameplay, HUD,
 and in-game Mod Menu drawing/navigation.
-NTSC-J live testing remains unverified. Later NTSC-U boot and online results are recorded below.
+At that stage NTSC-J live testing was unverified. Later campaign Forge results
+are recorded below, along with NTSC-U boot and online results.
 
 ## Gameplay mode versus resident layout
 
@@ -252,6 +253,43 @@ This confirms the NTSC-U menu handoff and refresh path. PAL logout handoff and
 starting a custom-map game after this handoff still need live verification.
 
 ## Forge boot-to-Local-Play handoff
+
+### Regional campaign coverage
+
+Campaign Forge now builds for all retail address sets in the local catalog:
+NTSC-U 1.00 / SCUS-97353, PAL 1.00 / SCES-52456, and NTSC-J 1.03 / SCPS-15084.
+All 34 overlay entries per region were checked against the extracted binaries,
+including the normalized level-change body and its current-level global.
+Japanese campaign startup replaces the native menu call at `0x0038b790`
+(`0x0c0eb850`), using current-level global `0x001de75c`. It does not use the
+NTSC-U boot address or any multiplayer UI constants.
+
+Japanese boot → Phoenix and current-mode Phoenix → Florana completed in PCSX2;
+the user confirmed controls, HUD and the campaign selector. All three images
+passed loader relocation comparisons at normal and expanded-RAM addresses.
+PAL repeated boot → Phoenix and current-mode → Florana with successful PINE
+completion and no reported load error; the user confirmed gameplay, HUD and
+the campaign selector.
+The Japanese campaign-only image exposed an empty-data alignment gap omitted
+by objcopy. The existing packager now emits up to 15 missing alignment bytes
+before relocation records and rejects larger truncations. The NTSC-U/PAL
+Forge images remained byte-identical across this padding fix.
+
+Campaign travel uses librac3's per-overlay `levelSwitch` tables. The boot
+entries are `0x00393110` (NTSC-U), `0x003931d0` (PAL) and `0x0039d358`
+(NTSC-J). The second native argument requests a pre-travel save; Forge passes
+zero. Boot initialization reads retail's embedded starting save through
+`0x0039c5c8`, `0x0039c6e0` or `0x003a6830`, respectively. These functions were
+matched in the extracted regional overlays; the NTSC-U boot and Phoenix
+versions were also inspected in Ghidra.
+
+Initial-save loading must run from the native menu update, outside the loader's
+Sync callback. Forge temporarily replaces the existing boot-menu call with a
+one-shot campaign startup callback, restoring the original call before loading.
+NTSC-U boot → Phoenix and current-mode Phoenix → Florana completed in PCSX2.
+Command 8 Local Play targets reuse the existing boot handoff below; its tag adds
+`:<gameMode>:<filename>` after the request ID, then waits for staging's initial
+map scan before selecting and starting the destination.
 
 The supplied NTSC-U code replaces the call at `0x00381590` (`0x0c0e8f8c`)
 with `J 0x00398040`. Matching the boot overlay's instructions gives PAL's

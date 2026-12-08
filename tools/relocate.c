@@ -58,7 +58,7 @@ static int order(const void* a, const void* b)
 
 int main(int argc, char** argv)
 {
-	size_t es, bs;
+	size_t es, bs, padding;
 	u8 *elf, *bin;
 	Elf32_Ehdr* eh;
 	Elf32_Shdr* sh;
@@ -79,12 +79,22 @@ int main(int argc, char** argv)
 	sh = (Elf32_Shdr*)(elf + eh->e_shoff);
 	bounds(0, 40, bs);
 	base = word(bin + 12);
+	if ((size_t)word(bin + 16) + 40 < bs)
+		fail("data beyond resident image");
+	padding = (size_t)word(bin + 16) + 40 - bs;
+	if (padding > 15)
+		fail("truncated resident image");
 	records = malloc(es / sizeof(Elf32_Rel) * sizeof(*records));
 	if (!records)
 		fail("out of memory");
 	out = fopen(argv[3], "wb");
 	if (!out || fwrite(bin, 1, bs, out) != bs)
 		fail("write failed");
+	/* With an empty .data section, objcopy can omit its final alignment gap.
+	 * Keep that gap inside the declared image, before the relocation trailer. */
+	for (; padding; --padding)
+		if (fputc(0, out) == EOF)
+			fail("write failed");
 	for (i = 0; i < eh->e_shnum; ++i) {
 		Elf32_Rel* rel;
 		Elf32_Sym* sym;
