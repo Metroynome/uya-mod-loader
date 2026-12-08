@@ -29,6 +29,7 @@ _region:
 	fi; \
 	while IFS='|' read -r folder name lib mode supported objects; do \
 	  test -z '$(NAME)' || test "$$folder" = 'modules/$(NAME)' || continue; \
+	  if test '$(RELEASE_BUILD)' = 1 && ! awk -v name="$$name" '$$1==name { found=1 } END { exit !found }' release/modules.txt; then continue; fi; \
 	  case " $$supported " in *" $(REGION) "*) ;; *) continue;; esac; \
 	  $(MAKE) --no-print-directory -f Makefile.eeglobal REGION=$(REGION) MODULE="$$folder" IMAGE="$$name" image; \
 	  mkdir -p hostfs/uya/mods build/dist/hostfs/uya/mods; \
@@ -54,7 +55,7 @@ build/mapscan/mapscan.irx: $(wildcard iop/mapscan/*)
 	$(MAKE) -C build/mapscan
 
 release:
-	$(MAKE) all REGION=all NAME=
+	$(MAKE) all REGION=all NAME= RELEASE_BUILD=1
 	sh tools/release.sh
 check-release:
 	sh tools/release.sh check
