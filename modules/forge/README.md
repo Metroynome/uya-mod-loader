@@ -42,6 +42,11 @@ forge campaign,local
 Restart emulation after installing binaries or changing `modules.txt`. See the
 [root build instructions](../../README.md#build-with-docker).
 
+On NTSC-U/PAL, Forge skips the blocking boot preview movie so PINE commands
+remain responsive without pressing Start first. Automatic Boot to Local Play
+can stay OFF: the game waits at its normal boot menu until you choose an option
+or submit a Forge destination.
+
 - **Reload Current Map:** open MOD MENU from the in-game pause menu, then choose
   Forge → Reload Current Map. Works with retail and custom maps.
 - **Change maps:** choose a named map in the in-game Custom Maps list and press

@@ -23,6 +23,7 @@ typedef struct bootArguments {
 #ifdef FORGE_MULTIPLAYER
 static int bootRequested;
 static u32 bootRequestId;
+static int previewSkipped;
 #endif
 #ifdef FORGE_CAMPAIGN
 static int bootCampaignLevel;
@@ -327,8 +328,8 @@ int forgeBootCampaign(int level)
 
 /*
  * NAME : forgeBootInit
- * DESCRIPTION : Restore a pending multiplayer boot handoff.
- * NOTES :
+ * DESCRIPTION : Prepare the boot menu and restore a multiplayer handoff.
+ * NOTES : Skip the blocking preview through retail's no-movie path.
  * ARGS :
  * RETURN :
  * AUTHOR : Troy "Metroynome" Pruitt
@@ -337,12 +338,22 @@ void forgeBootInit(void)
 {
 #ifdef FORGE_MULTIPLAYER
 	resumeBoot();
+	/* The blocking title movie stops module ticks and therefore PINE requests.
+	 * Take retail's existing no-movie path while Forge owns the boot screen. */
+	if (forgeEnabled && forgeLoader->mode == UYA_MODE_CAMPAIGN &&
+	    (int)WORD(CAMPAIGN_LEVEL) == -1 && WORD(BOOT_PREVIEW) == 0x27bdff90 &&
+	    WORD(BOOT_PREVIEW + 0x30) == 0x14400009) {
+		WORD(BOOT_PREVIEW + 0x30) = 0;
+		previewSkipped = 1;
+		forgeLoader->flushCache(0);
+		forgeLoader->flushCache(2);
+	}
 #endif
 }
 
 /*
  * NAME : forgeBootDisable
- * DESCRIPTION : Cancel a boot handoff if online activation interrupts it.
+ * DESCRIPTION : Restore preview playback and cancel interrupted boot requests.
  * NOTES :
  * ARGS :
  * RETURN :
@@ -351,6 +362,16 @@ void forgeBootInit(void)
 void forgeBootDisable(void)
 {
 #ifdef FORGE_MULTIPLAYER
+	if (previewSkipped) {
+		if (forgeLoader->mode == UYA_MODE_CAMPAIGN &&
+		    (int)WORD(CAMPAIGN_LEVEL) == -1 && WORD(BOOT_PREVIEW) == 0x27bdff90 &&
+		    WORD(BOOT_PREVIEW + 0x30) == 0) {
+			WORD(BOOT_PREVIEW + 0x30) = 0x14400009;
+			forgeLoader->flushCache(0);
+			forgeLoader->flushCache(2);
+		}
+		previewSkipped = 0;
+	}
 	if (bootResult == FORGE_LOADING && forgeLoader->mode == UYA_MODE_MULTIPLAYER &&
 	    WORD(NET_INFO + 0x130) >= 5 && WORD(NET_INFO + 0x130) <= 12) {
 		bootResult = FORGE_FAILED;
