@@ -1,0 +1,3 @@
+LIBRARY = libuya
+REGIONS = ntscu pal
+EE_OBJS = main.o quickselect.o shared.o gadgets/gadget6211/update.o gadgets/gadget3146/update.o
