@@ -267,7 +267,6 @@ static int whipFire(Player* player, int state)
 		case PLAYER_STATE_RUN_JUMP:
 		case PLAYER_STATE_DOUBLE_JUMP:
 		case PLAYER_STATE_FLIP_JUMP:
-		case PLAYER_STATE_GLIDE:
 			next = PLAYER_STATE_JUMP_ATTACK;
 			break;
 		default:
