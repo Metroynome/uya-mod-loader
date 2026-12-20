@@ -457,24 +457,8 @@ static void whipIdle(Moby* model, int canvas)
 		link->rMtx.v2[0] = -link->rMtx.v0[2] * link->rMtx.v1[1];
 		link->rMtx.v2[1] = link->rMtx.v0[2] * link->rMtx.v1[0];
 		link->rMtx.v2[2] = xy / length;
-		// NO_POST_UPDATE skips the native bounds pass. Each link can swing
-		// behind the camera even while the handle is in front of it.
-		const float* bounds = link->pClass->bSphere;
-		float depth = 0;
-		for (int j = 0; j < 3; ++j) {
-			float offset = bounds[0] * link->rMtx.v0[j] + bounds[1] * link->rMtx.v1[j] +
-				bounds[2] * link->rMtx.v2[j];
-			link->bSphere[j] = link->position[j] * 1024.0f + offset * link->scale;
-			depth += (link->bSphere[j] - camera->pos[j] * 1024.0f) * camera->uMtx.v0[j];
-		}
-		link->bSphere[3] = bounds[3] * link->scale;
-		// Keep the entire mesh outside the half-unit near-camera margin.
-		// Always simulate the hidden links so the chain stays continuous.
-		if (depth <= link->bSphere[3] + 512.0f) {
-			link->modeBits |= MOBY_MODE_BIT_HIDDEN;
+		if (!updateLinkBounds(link, camera))
 			continue;
-		}
-		link->modeBits &= ~MOBY_MODE_BIT_HIDDEN;
 		if (i && part61 && part17 && part19)
 			emitWhipParticles(start, end);
 	}

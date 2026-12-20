@@ -1,7 +1,7 @@
 # Custom gadgets in multiplayer
 
 The Local Play prototype supports NTSC-U and PAL multiplayer overlays.
-Custom maps use their retail base map's registration function. The Whip uses class slots 6211, 6202 and 6204. The Coil uses 3146. Each gadget
+Custom maps use their retail base map's registration function. The Whip uses class slots 6211, 6202 and 6204. The Coil uses 3146. The Scorpion Flail needs two more class slots. Each gadget
 requires its own free slots. The module relocates models per level and uploads
 held textures while equipped.
 Hold Triangle to open quick select, then hold L2 to see the campaign page.
@@ -42,6 +42,49 @@ cooldown. The multiplayer prototype has unlimited ammo. The four-unit arc
 radius and 20 damage are provisional. Only opposing players are targeted.
 The full campaign windup, hero firing pose, ribbon rendering and upgrades
 are still outstanding.
+
+## Scorpion Flail (experimental)
+
+Select the third gadget on the L2 page while standing or walking.
+Tap Fire to slam, or hold to spin and release to slam. Forward stick input
+accelerates the attack up to 20% without walking. This is provisional tuning.
+The Whip and Flail share the wrench grip, so the HUD cycle remembers the last
+melee gadget selected. Square returns to the wrench.
+
+The source folder uses the original handle ID 8454. The module IDs are
+`0x6106` and `0x610b` (RAC4 ID plus `0x4000`). The native lookup only has
+`0x2000` entries. Registration requires free slots `0x1d06` and `0x1d0b`
+and room for both classes. Otherwise the Flail is omitted from the wheel.
+
+The models share a texture. The handle and chain attachment use the Sarathos 1.75 scale. The head includes the spiked base variant
+(bangle mask 0x07) in both detail levels and uses the native 2.75 scale. Their static joint tracks are expanded for UYA.
+The hero loop was converted with `rac-anim-convert dl-flail` from Deadlocked
+MP skin 9500 sequence 50 to UYA MP skin 5916. The Flail uses Sarathos sprite 0x753c in the unused multiplayer Rift Inducer slot.
+The local attack phases use skin sequences 49 (windup), 50 (spin) and 51 (slam).
+The head orbit, particle chain and hit radius are provisional. No DL sound bank, ammo spending,
+or upgrade logic are implemented.
+
+### NTSC-U Sarathos source values
+
+`GadgetBox::GetGadgetDef` at `0x00627f48` resolves index 15 to
+`0x00399920 + 15 * 0xb0 = 0x0039a370`. UYA uses its own 0x80-byte layout.
+Keep UYA's grip and text references. Never call the DL target pointer in UYA.
+
+| DL field | Value |
+| --- | --- |
+| Weapon ID / weapon slot | 15 / 7 |
+| Classes / pvar sizes | 0x2106, -1 / 0x600, 0 |
+| isWeapon / type / joint / handGadgetType / knockback | 1 / 0 / 0 / 0 / 3 |
+| Full, arm and crouch fire sequences | 0 / 0 / 0 |
+| Icon / pad button | 0x753c / 0x0020 |
+| Ammo class / ammo amount / maximum / MP maximum | 0x2106 / 0 / 20 / 20 |
+| Cycle fire / root ID | 0 / 15 |
+| Meters per second / shots per second | 1 / 2 |
+| Target function | 0x00432ab8 |
+
+The separate level table at `0x00399758` gives base damage values
+40, 40, 20, 30. libdl's multiplayer weaponGetDamage uses index 2 (20).
+The head is its own moby (0x210b), not the second class in the definition.
 
 ## Shared code
 
@@ -101,7 +144,9 @@ make module NAME=custom-gadgets REGION=ntscu LIBUYA_DIR=/libuya
 Mount a current Horizon libuya checkout at `/libuya` in the build container.
 The older Docker dependency lacks `quickSelectSwapPending` and `gadgetBox`.
 
-Copy both asset folders, preserving their subfolders:
+Copy the asset folders, preserving their subfolders:
+
+- `gadgets/gadget8454/assets` to `host0:uya/custom-gadgets/gadgets/gadget8454/assets`
 
 - `gadgets/gadget6211/assets` to `host0:uya/custom-gadgets/gadgets/gadget6211/assets`
 - `gadgets/gadget3146/assets` to `host0:uya/custom-gadgets/gadgets/gadget3146/assets`

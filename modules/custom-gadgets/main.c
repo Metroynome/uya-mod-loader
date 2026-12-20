@@ -4,11 +4,13 @@
 #include "gadgets/gadget6211/update.h"
 
 #include "gadgets/gadget3146/update.h"
+#include "gadgets/gadget8454/update.h"
 #include "shared.h"
 
 static campaignGadget_t* const catalog[] = {
 	&plasmaWhip,
-	&plasmaCoil
+	&plasmaCoil,
+	&scorpionFlail
 };
 
 #define GADGET_COUNT (sizeof(catalog) / sizeof(catalog[0]))

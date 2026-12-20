@@ -23,34 +23,6 @@ typedef struct coilShot {
 	/* 0x28 */ u8 hit;
 } coilShot_t;
 
-static variableAddressCompact_t vaDamageDirect = {
-#if UYA_PAL
-	.Lobby = 0,
-	.Bakisi = VA_COMPACT_BASE(0x00482c00),
-	.Hoven = VA_COMPACT_OFFSET(0x00482c00, 0x004847c0),
-	.OutpostX12 = VA_COMPACT_OFFSET(0x00482c00, 0x0047b5c0),
-	.KorgonOutpost = VA_COMPACT_OFFSET(0x00482c00, 0x00479140),
-	.Metropolis = VA_COMPACT_OFFSET(0x00482c00, 0x00478480),
-	.BlackwaterCity = VA_COMPACT_OFFSET(0x00482c00, 0x00475a38),
-	.CommandCenter = VA_COMPACT_OFFSET(0x00482c00, 0x00476580),
-	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00482c00, 0x00478e00),
-	.AquatosSewers = VA_COMPACT_OFFSET(0x00482c00, 0x00478100),
-	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00482c00, 0x00477a80),
-#else
-	.Lobby = 0,
-	.Bakisi = VA_COMPACT_BASE(0x00480e08),
-	.Hoven = VA_COMPACT_OFFSET(0x00480e08, 0x00482908),
-	.OutpostX12 = VA_COMPACT_OFFSET(0x00480e08, 0x00479748),
-	.KorgonOutpost = VA_COMPACT_OFFSET(0x00480e08, 0x00477348),
-	.Metropolis = VA_COMPACT_OFFSET(0x00480e08, 0x00476688),
-	.BlackwaterCity = VA_COMPACT_OFFSET(0x00480e08, 0x00473bc0),
-	.CommandCenter = VA_COMPACT_OFFSET(0x00480e08, 0x004748c8),
-	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00480e08, 0x00477108),
-	.AquatosSewers = VA_COMPACT_OFFSET(0x00480e08, 0x00476448),
-	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00480e08, 0x00475d88),
-#endif
-};
-
 static variableAddressCompact_t vaReticles = {
 #if UYA_PAL
 	.Lobby = 0,
@@ -88,7 +60,6 @@ static gadgetBank_t bank;
 static int hasSound;
 static int cooldown[4];
 static coilShot_t shots[COIL_SHOTS];
-static void (*damageDirect)(float, Moby*, Moby*, int, VECTOR, VECTOR);
 
 static struct RETICULE* reticles;
 
@@ -153,8 +124,7 @@ static int loadCoil(const moduleApi_t* api)
  */
 static int prepareCoil(void)
 {
-	damageDirect = (void*)GetAddressImmediate(&vaDamageDirect);
-	if (!damageDirect || *(u32*)damageDirect != 0x27bdffb0 ||
+	if (!damageDirect ||
 		!registerModel(COIL_CLASS, model, source, sizeof(model), 0x33a0))
 		return 0;
 	reticles = (void*)GetAddressImmediate(&vaReticles);

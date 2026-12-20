@@ -1,6 +1,34 @@
 #include "shared.h"
 #include <libuya/interop.h>
 
+static variableAddressCompact_t vaDamageDirect = {
+#if UYA_PAL
+	.Lobby = 0,
+	.Bakisi = VA_COMPACT_BASE(0x00482c00),
+	.Hoven = VA_COMPACT_OFFSET(0x00482c00, 0x004847c0),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00482c00, 0x0047b5c0),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00482c00, 0x00479140),
+	.Metropolis = VA_COMPACT_OFFSET(0x00482c00, 0x00478480),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00482c00, 0x00475a38),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00482c00, 0x00476580),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00482c00, 0x00478e00),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00482c00, 0x00478100),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00482c00, 0x00477a80),
+#else
+	.Lobby = 0,
+	.Bakisi = VA_COMPACT_BASE(0x00480e08),
+	.Hoven = VA_COMPACT_OFFSET(0x00480e08, 0x00482908),
+	.OutpostX12 = VA_COMPACT_OFFSET(0x00480e08, 0x00479748),
+	.KorgonOutpost = VA_COMPACT_OFFSET(0x00480e08, 0x00477348),
+	.Metropolis = VA_COMPACT_OFFSET(0x00480e08, 0x00476688),
+	.BlackwaterCity = VA_COMPACT_OFFSET(0x00480e08, 0x00473bc0),
+	.CommandCenter = VA_COMPACT_OFFSET(0x00480e08, 0x004748c8),
+	.BlackwaterDocks = VA_COMPACT_OFFSET(0x00480e08, 0x00477108),
+	.AquatosSewers = VA_COMPACT_OFFSET(0x00480e08, 0x00476448),
+	.MarcadiaPalace = VA_COMPACT_OFFSET(0x00480e08, 0x00475d88),
+#endif
+};
+
 static variableAddressCompact_t vaRegisterClass = {
 #if UYA_PAL
 	.Lobby = 0,
@@ -270,7 +298,10 @@ PartInstance_t* (*part61)(float, float, float, VECTOR, VECTOR, int, u32, int, in
 static u32 (*uploadLevelTextures)(u32);
 static u32** dmaCursor;
 static u8* textures[4];
-static u64* materials[4];
+void (*damageDirect)(float, Moby*, Moby*, int, VECTOR, VECTOR);
+#define MAX_MATERIALS (16)
+static u64* materials[4][MAX_MATERIALS];
+static int materialCount[4];
 static int textureFrames[4];
 void FlushCache(int operation);
 
@@ -324,8 +355,10 @@ static u32 uploadTextures(u32 base)
 		u32 block = base >> 8;
 		uploadImage(texture + 0x30, block + 64, 16, 16, 0, 64);
 		uploadImage(texture + 0x430, block, 128, 128, 0x13, 1024);
-		*materials[i] = 0x8000000000000000ULL | ((u64)(block + 64) << 37) |
+		u64 tex0 = 0x8000000000000000ULL | ((u64)(block + 64) << 37) |
 			((u64)1 << 34) | ((u64)7 << 30) | (7 << 26) | (0x13 << 20) | (2 << 14) | block;
+		for (int j = 0; j < materialCount[i]; ++j)
+			*materials[i][j] = tex0;
 		base += 0x4400;
 	}
 	return uploadLevelTextures(base);
@@ -341,6 +374,9 @@ static u32 uploadTextures(u32 base)
  */
 void installTextureUpload(void)
 {
+	damageDirect = (void*)GetAddressImmediate(&vaDamageDirect);
+	if (damageDirect && *(u32*)damageDirect != 0x27bdffb0)
+		damageDirect = 0;
 	part61 = (void*)GetAddressImmediate(&vaParticle61);
 	u32* call = (u32*)GetAddressImmediate(&vaTextureCall);
 	u32 hook = 0x0c000000 | ((u32)uploadTextures >> 2);
@@ -367,8 +403,39 @@ void installTextureUpload(void)
 void bindTexture(int canvas, u8* texture, u64* material)
 {
 	textures[canvas] = texture;
-	materials[canvas] = material;
+	materials[canvas][0] = material;
+	materialCount[canvas] = 1;
 	textureFrames[canvas] = 2;
+}
+
+/*
+ * NAME : bindExtraMaterial
+ * DESCRIPTION : Share the current texture with another model packet.
+ * NOTES :
+ * ARGS : canvas, material
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+void bindExtraMaterial(int canvas, u64* material)
+{
+	if (materialCount[canvas] < MAX_MATERIALS)
+		materials[canvas][materialCount[canvas]++] = material;
+}
+
+/*
+ * NAME : canRegisterClass
+ * DESCRIPTION : Check class lookup bounds and remaining level capacity.
+ * NOTES :
+ * ARGS : id, needed
+ * RETURN : Nonzero if the requested slot is free.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int canRegisterClass(int id, int needed)
+{
+	volatile u8* lookup = (void*)GetAddressImmediate(&vaClassLookup);
+	volatile int* count = (void*)GetAddressImmediate(&vaClassCount);
+	return (u32)id < 0x2000 && lookup && count && *count > 0 &&
+		needed > 0 && needed <= 240 - *count && lookup[id] == 0xff;
 }
 
 /*
@@ -388,7 +455,7 @@ int registerModel(int id, u8* model, const u8* source, int size, int material)
 	u32 descriptors[8] __attribute__((aligned(16))) = {0, 0x00010001};
 	if (!address || !lookup || !count || *(volatile u32*)address != 0x27bdfff0 ||
 		*(volatile u32*)(address + 4) != 0x0080402d ||
-		*count <= 0 || *count >= 240 || lookup[id] != 0xff)
+		!canRegisterClass(id, 1))
 		return 0;
 	int first = *count;
 	for (int i = 0; i < 16; ++i)
@@ -506,4 +573,35 @@ void startModelAnimation(Moby* model, int sequence)
 		return;
 	model->modeBits &= ~MOBY_MODE_BIT_NO_UPDATE;
 	((void (*)(Moby*, int, int))address)(model, sequence, 0);
+}
+
+/*
+ * NAME : updateLinkBounds
+ * DESCRIPTION : Update chain bounds and hide meshes touching the camera.
+ * NOTES :
+ * ARGS : link, camera
+ * RETURN : Nonzero when visible.
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int updateLinkBounds(Moby* link, GameCamera* camera)
+{
+	// NO_POST_UPDATE skips the native bounds pass. Each link can swing
+	// behind the camera even while the handle is in front of it.
+	const float* bounds = link->pClass->bSphere;
+	float depth = 0;
+	for (int j = 0; j < 3; ++j) {
+		float offset = bounds[0] * link->rMtx.v0[j] + bounds[1] * link->rMtx.v1[j] +
+			bounds[2] * link->rMtx.v2[j];
+		link->bSphere[j] = link->position[j] * 1024.0f + offset * link->scale;
+		depth += (link->bSphere[j] - camera->pos[j] * 1024.0f) * camera->uMtx.v0[j];
+	}
+	link->bSphere[3] = bounds[3] * link->scale;
+	// Keep the entire mesh outside the half-unit near-camera margin.
+	// Always simulate the hidden links so the chain stays continuous.
+	if (depth <= link->bSphere[3] + 512.0f) {
+		link->modeBits |= MOBY_MODE_BIT_HIDDEN;
+		return 0;
+	}
+	link->modeBits &= ~MOBY_MODE_BIT_HIDDEN;
+	return 1;
 }
