@@ -3,6 +3,7 @@
 
 #include "module.h"
 
+#define MODMENU_VANILLA_TAG       "\x01[Vanilla] "
 #define MODMENU_SERVICE_ID        (0x4d454e55)
 #define MODMENU_API_VERSION       (1)
 #define MODMENU_ACTION            (1)

@@ -1,6 +1,7 @@
 /* Local Play development transitions. The retail request only schedules the
  * change; the game's main loop performs teardown and loading after we return. */
 #include "maploader.h"
+#include "loaderinfo.h"
 #include "modules/forge/include/forge.h"
 
 #if UYA_MODULE_REGION == 2
@@ -131,6 +132,8 @@ int mapForgeActive(void)
 
 int mapQuickLoadEnabled(void)
 {
+	if (loaderUsesUsb(mapApi))
+		return 0;
 	const forgeApi_t* forge = mapApi->findService(FORGE_SERVICE_ID, FORGE_API_VERSION);
 	return mapApi->context == UYA_CONTEXT_LOCAL && mapSelection >= 0 && mapSelection < mapCount &&
 	       forge && forge->version == FORGE_API_VERSION && forge->size >= sizeof(*forge) &&

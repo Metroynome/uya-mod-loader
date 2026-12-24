@@ -1,8 +1,7 @@
-/* Adapted from Horizon patch/maploader.c. This backend uses resident hostfs
- * reads; it does not install USB IRXs or depend on the patch's global state.
- * Every replaced call must still be the expected retail instruction. */
+/* Adapted from Horizon patch/maploader.c. Storage is provided by the loader. */
 #include "maploader.h"
 #include "hop_addresses.h"
+#include "loaderinfo.h"
 
 #define WORD(a) (*(volatile u32*)(a))
 #define JAL(a)  (0x0c000000 | ((u32)(a) >> 2))
@@ -281,14 +280,90 @@ void mapRestoreBase(void)
 		writeStagingName(retailMapName());
 }
 
+typedef enum usbPhase {
+	USB_IDLE, USB_SOUND, USB_WAD, USB_WORLD
+} usbPhase_e;
+
+static usbPhase_e usbPhase;
+static int usbFd = -1;
+static u8* usbDest;
+static u32 usbSector, usbSectors, usbOffset, usbDone, usbTotal;
+static const u32* usbOverlay;
+
+static void drawUsbProgress(void);
+
+static void setProgressHook(int enable)
+{
+	int i;
+	for (i = 0; i < 11; ++i) {
+		const u32* row = hopAddresses[i];
+		u32 site = row[7] + 0x84;
+		if (enable) {
+			if (hooks[1].address != row[0] || WORD(site) != JAL(row[9]) ||
+			    WORD(site + 4) || WORD(row[10]) != 0x27bdffe0)
+				continue;
+			usbOverlay = row;
+			WORD(site) = JAL(drawUsbProgress);
+		} else {
+			if (row != usbOverlay || WORD(site) != JAL(drawUsbProgress))
+				continue;
+			WORD(site) = JAL(row[9]);
+		}
+		mapApi->flushCache(0);
+		mapApi->flushCache(2);
+		break;
+	}
+}
+
+/* Draw after the retail transition artwork, before submitting the frame. */
+static void drawUsbProgress(void)
+{
+	const u32* row = usbOverlay;
+	union {
+		u32 words[25];
+		float coords[25];
+	} box __attribute__((aligned(16))) = {{0}};
+	float crop[4] __attribute__((aligned(16))) = {0, 0, 1, 1};
+
+	if (usbTotal && usbDone) {
+		box.words[0] = 1;
+		box.words[2] = UYA_MODULE_REGION == 2 ? 0x00245d08 : 0x00245e88;
+		box.words[3] = 0x9e0d;
+		box.coords[6] = (float)usbDone / usbTotal;
+		box.coords[4] = box.coords[6] * .5f;
+		box.coords[5] = 1.f;
+		box.coords[7] = .03f;
+		box.words[10] = 0x40000000;
+		box.words[14] = box.words[15] = box.words[16] = box.words[17] = 0x80000080;
+		box.words[19] = 10;
+		((void (*)(void*, void*))row[10])(&box, crop);
+	}
+	if (failed || usbDone == usbTotal)
+		setProgressHook(0);
+	((void (*)(void))row[9])();
+}
+
+static int closeUsbPart(void)
+{
+	int fd = usbFd;
+	usbFd = -1;
+	usbPhase = USB_IDLE;
+	return fd < 0 || mapApi->close(fd) >= 0;
+}
+
 int mapLoading(void)
 {
-	return busy || failed;
+	return busy || failed || usbPhase != USB_IDLE;
 }
 
 void mapClearLoad(void)
 {
 	if (!busy) {
+		closeUsbPart();
+		if (usbOverlay)
+			setProgressHook(0);
+		usbOverlay = 0;
+		usbDone = usbTotal = 0;
 		armed = 0;
 		failed = 0;
 		soundSent = 0;
@@ -316,8 +391,7 @@ static void hookedTable(u32 sector, u32 count, void* dest)
 	mapQuickLoadBegin();
 	((void (*)(u32, u32, void*))TOC_READ)(sector, count, dest);
 	mapHopOnLoad();
-	armed = failed = soundSent = 0;
-	soundBuffer = 0;
+	mapClearLoad();
 	if (mapSelection < 0 || mapSelection >= mapCount)
 		return;
 	mapCopyRecord(&active, &mapRecords[mapSelection]);
@@ -333,6 +407,10 @@ static void hookedTable(u32 sector, u32 count, void* dest)
 	}
 	busy = 0;
 	armed = 1;
+	if (loaderUsesUsb(mapApi)) {
+		usbTotal = active.sound + active.wad + active.world;
+		setProgressHook(1);
+	}
 	if (active.wad)
 		((u32*)dest)[5] = (active.wad + 0x7ff) / 0x800;
 	if (active.world)
@@ -405,52 +483,96 @@ static void hookedSoundCore(void)
 		((void (*)(void))soundCore)();
 }
 
+static int uploadSound(void* dest)
+{
+	soundBuffer = dest;
+	mapApi->flushCache(0);
+	((void (*)(void))soundInit)();
+	((void (*)(void))soundCore)();
+	soundBuffer = 0;
+	return soundSent && !failed;
+}
+
+static void finishPart(void* dest, u32 size, u32 sectors)
+{
+	/* Match the zero padding of a full disc sector. */
+	u8* p = (u8*)dest + size;
+	u32 remaining = sectors * 0x800 - size;
+	while (remaining--)
+		*p++ = 0;
+	mapApi->flushCache(0);
+}
+
+static int openUsbPart(usbPhase_e phase)
+{
+	const char* extension = phase == USB_SOUND ? ".sound" : phase == USB_WORLD ? ".world" : ".wad";
+	usbOffset = 0;
+	usbFd = mapOpenPart(&active, extension);
+	if (usbFd < 0)
+		return 0;
+	usbPhase = phase;
+	return 1;
+}
+
+static int pollUsbPart(void)
+{
+	usbPhase_e phase = usbPhase;
+	u32 size = phase == USB_SOUND ? active.sound : phase == USB_WORLD ? active.world : active.wad;
+	u32 chunk = size - usbOffset;
+	u8 tail;
+	int n;
+
+	if (chunk > 0x10000)
+		chunk = 0x10000;
+	n = mapApi->read(usbFd, usbDest + usbOffset, chunk);
+	if (n <= 0 || (u32)n > chunk)
+		return 0;
+	usbDone += n;
+	usbOffset += n;
+	if (usbOffset < size)
+		return 1;
+	if (mapApi->read(usbFd, &tail, 1) != 0 || !closeUsbPart())
+		return 0;
+
+	if (phase != USB_SOUND) {
+		finishPart(usbDest, size, usbSectors);
+		return 1;
+	}
+	/* The WAD reuses the sound staging buffer after upload. */
+	if (!uploadSound(usbDest))
+		return 0;
+	if (active.wad)
+		return openUsbPart(USB_WAD);
+	((void (*)(void*, u32, u32))wadReader)(usbDest, usbSector, usbSectors);
+	return 1;
+}
+
 static void hookedLoad(void* dest, u32 sector, u32 sectors)
 {
-	u32 part = WORD(PART_ID), size;
-	const char* extension;
+	u32 part = WORD(PART_ID), size, sound;
 	if (!armed || part > 1) {
 		((void (*)(void*, u32, u32))wadReader)(dest, sector, sectors);
 		return;
 	}
 	size = part ? active.world : active.wad;
-	extension = part ? ".world" : ".wad";
+	sound = !part && !soundSent ? active.sound : 0;
 	busy = 1;
-	if (part == 0 && active.sound && !soundSent) {
-		/* Sound is staged in the level buffer and uploaded before the WAD
-         * replaces it, matching Horizon's load ordering. */
-		if (active.sound > sectors * 0x800 || !writable(dest, active.sound) ||
-		    !mapReadPart(&active, ".sound", dest, active.sound)) {
+	if ((size || sound) && (sectors > 0x4000 || size > sectors * 0x800 ||
+	    sound > sectors * 0x800 || !writable(dest, sectors * 0x800))) {
+		loadError();
+	} else if (usbTotal && (size || sound)) {
+		usbDest = dest;
+		usbSector = sector;
+		usbSectors = sectors;
+		if (!openUsbPart(sound ? USB_SOUND : part ? USB_WORLD : USB_WAD))
 			loadError();
-			busy = 0;
-			return;
-		}
-		soundBuffer = dest;
-		mapApi->flushCache(0);
-		((void (*)(void))soundInit)();
-		((void (*)(void))soundCore)();
-		soundBuffer = 0;
-		if (!soundSent || failed) {
+	} else if (sound && (!mapReadPart(&active, ".sound", dest, sound) || !uploadSound(dest))) {
+		loadError();
+	} else if (size) {
+		if (mapReadPart(&active, part ? ".world" : ".wad", dest, size))
+			finishPart(dest, size, sectors);
+		else
 			loadError();
-			busy = 0;
-			return;
-		}
-	}
-	if (size) {
-		if (sectors > 0x4000 || size > sectors * 0x800 || !writable(dest, sectors * 0x800) ||
-		    !mapReadPart(&active, extension, dest, size)) {
-			loadError();
-			busy = 0;
-			return;
-		}
-		/* Disc reads are sector padded; file payloads need not be. */
-		{
-			u8* p = (u8*)dest + size;
-			u32 remaining = sectors * 0x800 - size;
-			while (remaining--)
-				*p++ = 0;
-		}
-		mapApi->flushCache(0);
 	} else {
 		((void (*)(void*, u32, u32))wadReader)(dest, sector, sectors);
 	}
@@ -459,8 +581,18 @@ static void hookedLoad(void* dest, u32 sector, u32 sectors)
 
 static int hookedSync(int mode)
 {
-	int result = ((int (*)(int))CD_SYNC)(mode);
-	return failed ? 1 : result;
+	if (usbPhase != USB_IDLE) {
+		if (busy || failed)
+			return 1;
+		busy = 1;
+		if (!pollUsbPart()) {
+			closeUsbPart();
+			loadError();
+		}
+		busy = 0;
+		return 1;
+	}
+	return failed ? 1 : ((int (*)(int))CD_SYNC)(mode);
 }
 
 static int hookedRadar(u32 sector, u32 count, void* dest, void* args)

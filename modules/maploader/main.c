@@ -204,26 +204,28 @@ static void clear(void* context)
 	mapMessage("Retail map selected");
 }
 
-static int retailPosition(int r)
-{
-	int c = 0;
-	const char* name = mapRetailName(retailOrder[r]);
-	while (c < mapCount && mapCompareText(mapRecords[c].name, name) < 0)
-		++c;
-	return c + r + 1;
-}
-
+/* Both lists are sorted. Keep catalog indices stable and use negative
+ * base IDs for vanilla rows, with None at row zero. */
 static int listEntry(int index)
 {
-	int r, p;
-	if (!index)
-		return -1;
-	for (r = 0; r < 10; ++r) {
-		p = retailPosition(r);
-		if (index <= p)
-			return index == p ? -retailOrder[r] : index - r - 1;
+	static short rows[1 + MAP_LIMIT + sizeof(retailOrder)];
+	static int count = -1;
+	static u32 revision;
+	if (count != mapCount || revision != mapCatalogRevision) {
+		int custom = 0, row = 1;
+		rows[0] = -1;
+		for (int r = 0; r < (int)sizeof(retailOrder); ++r) {
+			const char* name = mapRetailName(retailOrder[r]);
+			while (custom < mapCount && mapCompareText(mapRecords[custom].name, name) < 0)
+				rows[row++] = custom++;
+			rows[row++] = -retailOrder[r];
+		}
+		while (custom < mapCount)
+			rows[row++] = custom++;
+		count = mapCount;
+		revision = mapCatalogRevision;
 	}
-	return index - 11;
+	return rows[index];
 }
 
 static int listFocus(void)
@@ -240,6 +242,17 @@ static const char* mapLabel(void* context, int index)
 	(void)context;
 	index = listEntry(index);
 	return index == -1 ? "None" : index < 0 ? mapRetailName(-index) : mapRecords[index].name;
+}
+
+static const char* mapRowLabel(void* context, int index)
+{
+	static char label[48] = MODMENU_VANILLA_TAG;
+	const char* name = mapLabel(context, index);
+	if (listEntry(index) >= -1)
+		return name;
+	int offset = sizeof(MODMENU_VANILLA_TAG) - 1;
+	copy(label + offset, name, sizeof(label) - offset);
+	return label;
 }
 
 static void selectMap(void* context, int index)
@@ -335,7 +348,7 @@ static void browseRetailMaps(void* context)
 	(void)context;
 	if (mapScanActive() || !mapHooksReady() || mapLoading())
 		return;
-	menu->setList(tab, mapCount + 11, mapLabel, selectMap, 0, listFocus());
+	menu->setList(tab, mapCount + 11, mapRowLabel, selectMap, 0, listFocus());
 	menu->setListInfo(tab, mapInfo);
 }
 
@@ -363,7 +376,7 @@ static int rebuild(int context)
 			ok &= menu->setTabAction(tab, "REFRESH", refreshMaps, 0) == 0;
 		if (editable) {
 			if (mapCount) {
-				ok &= menu->setList(tab, mapCount + 11, mapLabel, selectMap, 0, listFocus()) == 0;
+				ok &= menu->setList(tab, mapCount + 11, mapRowLabel, selectMap, 0, listFocus()) == 0;
 				ok &= menu->setListInfo(tab, mapInfo) == 0;
 			} else {
 				ok &= add(mapCatalogReady ? "No custom maps found" : status, MODMENU_LABEL, 0, 0, 1);

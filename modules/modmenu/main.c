@@ -648,16 +648,24 @@ static void draw(void)
 		for (i = -4; i <= 4; ++i) {
 			int item = (t->cursor + i + t->count * 4) % t->count;
 			const char* label = t->listLabel(t->context, item);
+			float tagWidth = 0;
+			int prefix = 0;
+			while (MODMENU_VANILLA_TAG[prefix] && label[prefix] == MODMENU_VANILLA_TAG[prefix])
+				++prefix;
+			if (!MODMENU_VANILLA_TAG[prefix]) {
+				label += prefix;
+				tagWidth = menuBackendWidth("[Vanilla]") + .015f;
+			}
 			float x = .875f - menuBackendWidth(label);
 			/* Long names stay inside their pane; the game clips neither text
              * nor tabs, so truncate only the drawn copy when necessary. */
 			char shortLabel[48];
 			int n = 0;
-			if (x < .495f) {
+			if (x - tagWidth < .495f) {
 				while (label[n] && n < 44) {
 					shortLabel[n] = label[n];
 					shortLabel[n + 1] = 0;
-					if (menuBackendWidth(shortLabel) > .35f)
+					if (tagWidth + menuBackendWidth(shortLabel) > .35f)
 						break;
 					++n;
 				}
@@ -667,6 +675,8 @@ static void draw(void)
 				label = shortLabel;
 				x = .875f - menuBackendWidth(label);
 			}
+			if (tagWidth)
+				menuBackendText(x - tagWidth, .525f + i * .05f, 0x80e0e040, "[Vanilla]");
 			menuBackendText(x, .525f + i * .05f, 0x8069cbf2, label);
 		}
 		if (t->listInfo)

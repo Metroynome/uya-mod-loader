@@ -123,7 +123,7 @@ void* memset(void* dest, int value, u32 size)
  * description[256]. Older packs may contain just the header. */
 int mapReadInfo(const mapRecord_t* map, char* author, char* description)
 {
-	char path[176], header[48];
+	char path[176], metadata[48 + 32 + 256];
 	u32 pos = 0, i;
 	int fd, ok;
 	author[0] = description[0] = 0;
@@ -135,20 +135,20 @@ int mapReadInfo(const mapRecord_t* map, char* author, char* description)
 	fd = mapApi->open(path, 1, 0);
 	if (fd < 0)
 		return 0;
-	ok = mapReadExact(fd, header, 48) && mapReadExact(fd, author, 32) && mapReadExact(fd, description, 256);
+	ok = mapReadExact(fd, metadata, sizeof(metadata));
 	mapApi->close(fd);
-	if (!ok) {
-		author[0] = description[0] = 0;
+	if (!ok)
 		return 0;
+	for (i = 0; i < 31 && metadata[48 + i]; ++i) {
+		char c = metadata[48 + i];
+		author[i] = (u8)c < 32 ? ' ' : c;
 	}
-	author[31] = 0;
-	description[255] = 0;
-	for (i = 0; author[i]; ++i)
-		if ((u8)author[i] < 32)
-			author[i] = ' ';
-	for (i = 0; description[i]; ++i)
-		if ((u8)description[i] < 32 && description[i] != '\n')
-			description[i] = ' ';
+	author[i] = 0;
+	for (i = 0; i < 255 && metadata[48 + 32 + i]; ++i) {
+		char c = metadata[48 + 32 + i];
+		description[i] = (u8)c < 32 && c != '\n' ? ' ' : c;
+	}
+	description[i] = 0;
 	return 1;
 }
 
