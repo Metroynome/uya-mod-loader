@@ -8,8 +8,8 @@ command -v "${EE_PREFIX:-ee-}gcc" >/dev/null
 
 LIBRAC3_DIR=${LIBRAC3_DIR:-/opt/uya-mod-loader-deps/librac3}
 LIBUYA_DIR=${LIBUYA_DIR:-/opt/uya-mod-loader-deps/horizon-uya-patch/libuya}
-LIBRAC3_REF=${LIBRAC3_REF:-c21f44778d290c6b72e11bce1519a95cf792bb24}
-LIBUYA_REF=${LIBUYA_REF:-20e271da78a37974f354e0dca49dd1fbd60b2c20}
+LIBRAC3_REF=${LIBRAC3_REF:-1ac527df4340cefeb047c721f84e165d121eef7a}
+LIBUYA_REF=${LIBUYA_REF:-03e2ea3f82680647ff5f26866430184397460e9e}
 export LIBRAC3_DIR LIBUYA_DIR
 
 # Same converter used by rac-cheats/uya-cheats; only the loader emits PNACH.

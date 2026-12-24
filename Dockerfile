@@ -1,8 +1,8 @@
 FROM dnawrkshp/ps2dev-libdl:latest
 
 # Pin the library revisions used to validate the loader; override to upgrade.
-ARG LIBRAC3_REF=c21f44778d290c6b72e11bce1519a95cf792bb24
-ARG LIBUYA_REF=20e271da78a37974f354e0dca49dd1fbd60b2c20
+ARG LIBRAC3_REF=1ac527df4340cefeb047c721f84e165d121eef7a
+ARG LIBUYA_REF=03e2ea3f82680647ff5f26866430184397460e9e
 ENV LIBRAC3_DIR=/opt/uya-mod-loader-deps/librac3 \
     LIBUYA_DIR=/opt/uya-mod-loader-deps/horizon-uya-patch/libuya
 COPY docker-init.sh /usr/local/bin/uya-docker-init

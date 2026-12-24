@@ -1,7 +1,12 @@
-name: Release
+name: Release Mod Loader
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Loader version without v (leave blank for build only)
+        required: false
+        type: string
   push:
     tags: ['v*']
 
@@ -22,6 +27,29 @@ jobs:
         run: docker run --rm --network none -v "$PWD:/workspace" uya-mod-loader make release
       - name: Validate release archives
         run: docker run --rm --network none -v "$PWD:/workspace" uya-mod-loader make check-release
+      - uses: actions/checkout@v4
+        with:
+          repository: Metroynome/dl-mod-loader
+          ref: ab8fcb298ee59724783c551f91afae4d70424965
+          path: disc-source
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Metroynome/librac4
+          ref: d678709c97f5d3111bf6e2a3ac0e7931fa20f7d3
+          path: disc-library
+          persist-credentials: false
+      - name: Package universal PS2 launcher and USB files
+        run: |
+          docker run --rm --network none -v "$PWD/.:/workspace" \
+            -v "$PWD/disc-source:/dl-mod-loader:ro" -v "$PWD/disc-library:/librac4:ro" uya-mod-loader make ps2
+          kit="./build/dist/ps2"
+          test -s "$kit/rac-mod-loader.elf"
+          cp "$kit/rac-mod-loader.elf" release/zips/
+          (cd "$kit" && zip -qr "$GITHUB_WORKSPACE/release/zips/rac-mod-loader-usb.zip" rac-mod-loader.elf uya dl CHT)
+          cd release/zips
+          unzip -tq rac-mod-loader-usb.zip
+          sha256sum *.zip *.elf > SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
           name: uya-mod-loader-release
@@ -29,13 +57,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - name: Attach archives to a draft release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: github.event_name == 'push' || inputs.version != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          VERSION: ${{ inputs.version }}
         shell: bash
         run: |
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+            gh release create "v$VERSION" release/zips/* --draft --target "$GITHUB_SHA" --title "Mod Loader v$VERSION" --generate-notes
+            exit 0
+          fi
+          TAG="$GITHUB_REF_NAME"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release/zips/* --clobber
           else

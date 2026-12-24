@@ -11,6 +11,21 @@ all modules module: catalog
 	+@set -eu; for region in $(REGIONS); do $(MAKE) --no-print-directory _region REGION=$$region REQUESTED_REGION=$(REGION); done
 	$(MAKE) --no-print-directory _assets
 
+# Build distributable modules without building the loader or updating HostFS.
+.PHONY: mod-pack
+mod-pack: catalog build/mapscan/mapscan.irx
+	mkdir -p build/mod-pack $(foreach region,$(REGIONS),build/$(region)/publish)
+	cp build/mapscan/mapscan.irx build/mod-pack/
+	: > build/mod-pack.list
+	+@set -eu; while IFS='|' read -r folder name lib mode supported objects; do \
+	  case "$$name" in hello|menu-example|*-test) continue;; esac; \
+	  for region in $(REGIONS); do \
+	    case " $$supported " in *" $$region "*) ;; *) continue;; esac; \
+	    $(MAKE) --no-print-directory -f Makefile.eeglobal REGION="$$region" MODULE="$$folder" IMAGE="$$name" pack-image; \
+	  done; \
+	done < build/catalog.txt
+	cd modules && tar -cf ../build/mod-pack/custom-gadgets-assets.tar custom-gadgets/gadgets/*/assets
+
 # Build metadata comes directly from each module's Makefile.defs.
 catalog:
 	@mkdir -p build

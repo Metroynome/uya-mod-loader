@@ -1,0 +1,88 @@
+name: Release Mod Pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Mod Pack version (without v)
+        required: true
+        default: '1.0.0'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  modules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate version
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "TAG=mod-pack-v$VERSION" >> "$GITHUB_ENV"
+      - name: Build modules for supported regions
+        run: |
+          docker build -t uya-mod-loader .
+          docker run --rm --network none -v "$PWD:/workspace" uya-mod-loader make mod-pack
+      - name: Generate download list and verify files
+        run: |
+          node <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const { VERSION, TAG, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_SHA } = process.env;
+          const api = Number(fs.readFileSync('include/module.h', 'utf8').match(/_API_VERSION\s+\((\d+)\)/)[1]);
+          const root = 'build/mod-pack/';
+          const files = new Set();
+          function asset(file) {
+            const data = fs.readFileSync(root + file);
+            if (!data.length || files.has(file)) throw Error(file);
+            files.add(file);
+            return { file, bytes: data.length, sha256: crypto.createHash('sha256').update(data).digest('hex'),
+              url: GITHUB_SERVER_URL + '/' + GITHUB_REPOSITORY + '/releases/download/' + TAG + '/' + file };
+          }
+          const extras = { maploader: 'mapscan.irx', 'custom-gadgets': 'custom-gadgets-assets.tar' };
+          const notes = [
+            'Use UYA Mod Loader API ' + api + '. Download only the files matching your game region.',
+            'Copy the binaries into `uya/mods/` and enable them in `uya/config/modules.txt`. Keep the regional suffix and omit `.bin`.',
+            'Example: `modmenu.ntscu campaign,local`',
+            '', 'Put `mapscan.irx` in `uya/mods/utils/`. Extract `custom-gadgets-assets.tar` into `uya/` for Custom Gadgets on HostFS.',
+            '', '| Download | Mode | Bytes | Requirements |', '|---|---|---:|---|'
+          ];
+          const modules = fs.readFileSync('build/mod-pack.list', 'utf8').trim().split('\n').map(line => {
+            const [name, region, mode, deps] = line.split('|');
+            const item = asset(name + '.' + region + '.bin');
+            const requires = deps.split(' ').filter(Boolean);
+            if (extras[name]) requires.push(extras[name]);
+
+            notes.push('| [' + item.file + '](' + item.url + ') | ' + mode + ' | ' + item.bytes + ' | ' + (requires.join(', ') || '?') + ' |');
+            return { name, region, mode, requires, ...item };
+          });
+          const assets = Object.values(extras).map(asset);
+          if (fs.readdirSync(root).some(file => !files.has(file))) throw Error('Unexpected output');
+          fs.writeFileSync('modules.json', JSON.stringify({ game: 'uya', version: VERSION, loaderApi: api, commit: GITHUB_SHA, modules, assets }, null, 2));
+          fs.writeFileSync('pack.md', notes.join('\n') + '\n');
+          NODE
+          previous=$(git describe --tags --match 'mod-pack-v*' --abbrev=0 HEAD 2>/dev/null || true)
+          if [[ -n "$previous" ]]; then
+            echo >> pack.md
+            echo "### Changes since $previous" >> pack.md
+            git log --no-merges --format='- %s (%h)' "$previous..HEAD" -- modules include iop >> pack.md
+          fi
+          cat pack.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish individual downloads
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" build/mod-pack/* modules.json --target "$GITHUB_SHA" \
+            --title "Mod Pack v$VERSION" --notes-file pack.md --latest=false

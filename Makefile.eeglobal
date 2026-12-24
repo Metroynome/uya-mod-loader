@@ -174,6 +174,11 @@ HOST_CC ?= cc
 build/relocate: tools/relocate.c include/types.h
 	@mkdir -p build
 	$(HOST_CC) -std=c99 -Wall -Wextra $< -o $@
+.PHONY: pack-image
+pack-image: image
+	cp $(BIN) build/mod-pack/$(IMAGE).$(REGION).bin
+	@printf '%s|%s|%s|%s\n' '$(IMAGE)' '$(REGION)' '$(IMAGE_MODE)' '$(REQUIRES)' >> build/mod-pack.list
+
 image: $(ELF) build/relocate
 	awk -f tools/sections.awk $(OBJDIR)/$(IMAGE).map src/module.ld > $(OBJDIR)/live.ld
 	$(EE_CC) $(filter-out -Wl$(comma)-T$(comma)$(LINKFILE) -Wl$(comma)--gc-sections,$(EE_LDFLAGS)) -Wl,--emit-relocs,-T,$(OBJDIR)/live.ld -o $(OBJDIR)/reloc.elf $(OBJECTS) $(LIB_ARCHIVE) -lgcc
