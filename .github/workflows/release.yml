@@ -41,6 +41,7 @@ jobs:
           persist-credentials: false
       - name: Package universal PS2 launcher and USB files
         run: |
+          sudo chown -R "$(id -u):$(id -g)" release/zips
           docker run --rm --network none -v "$PWD/.:/workspace" \
             -v "$PWD/disc-source:/dl-mod-loader:ro" -v "$PWD/disc-library:/librac4:ro" uya-mod-loader make ps2
           kit="./build/dist/ps2"
