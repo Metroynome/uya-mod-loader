@@ -57,4 +57,5 @@ int musicCustomTick(void);
 void musicCustomPause(int paused);
 void musicCustomClose(void);
 
+int musicCustomIdle(void);
 #endif

@@ -37,10 +37,10 @@ int platformReady(u32 mode)
  * Level 0 is Veldin; other negative IDs are not recognized.
  * The lobby is 0x27; higher IDs (including local MP variants) are multiplayer.
  * Only read the global belonging to the verified resident SDK layout. */
-u32 platformMode(u32 layout)
+static int currentLevel(u32 layout)
 {
 	int level;
-	u32 mode;
+
 	if (layout == UYA_MODE_CAMPAIGN) {
 #if UYA_MODULE_REGION == 3
 		level = *(volatile int*)0x001de75c;
@@ -54,11 +54,25 @@ u32 platformMode(u32 layout)
 		level = *(volatile int*)0x001f8528;
 #else
 		/* No verified NTSC-J multiplayer global; never use NTSC-U's address. */
-		return 0;
+		return -2;
 #endif
 	} else {
-		return 0;
+		return -2;
 	}
+	return level;
+}
+
+int platformReloadMenu(const moduleApi_t* api)
+{
+	int level = currentLevel(api->mode);
+	return (api->context == UYA_CONTEXT_CAMPAIGN && level == -1) ||
+	       (api->context == UYA_CONTEXT_LOCAL && level == 39);
+}
+
+u32 platformMode(u32 layout)
+{
+	int level = currentLevel(layout);
+	u32 mode;
 	/* The boot menu uses the campaign SDK, even though no planet is loaded.
      * Do not apply this exception to the multiplayer pre-load layout. */
 	if (layout == UYA_MODE_CAMPAIGN && level == -1)

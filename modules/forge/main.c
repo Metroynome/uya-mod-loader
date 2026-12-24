@@ -1,3 +1,4 @@
+#include "reload.h"
 #include "shared/forge.h"
 #include "shared/travel.h"
 
@@ -47,6 +48,9 @@ static void deactivate(void)
  */
 int moduleInit(const moduleApi_t* api)
 {
+	const moduleReload_t* reload = moduleReloadFind(api);
+	if (reload)
+		reload->allow(0);
 	forgeLoader = api;
 	forgeBridgeInit();
 	if (api->version < UYA_API_VERSION || api->size < sizeof(*api))

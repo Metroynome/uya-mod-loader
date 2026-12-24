@@ -74,3 +74,16 @@ endif
 
 test:
 	$(MAKE) -f tests/Makefile
+
+DL_DIR ?= ../dl-mod-loader
+LIBRAC4_DIR ?= ../librac4
+.PHONY: ps2
+ps2:
+	$(MAKE) all REGION=all RELEASE_BUILD=1 NAME=
+	DL_DIR="$(DL_DIR)" LIBRAC4_DIR="$(LIBRAC4_DIR)" sh ps2/build.sh
+
+.PHONY: test-settings
+test-settings:
+	@mkdir -p build
+	$(CC) -std=gnu99 -ffunction-sections -fdata-sections -Wl,--gc-sections -fno-builtin -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast -I. -iquote include tools/test-settings.c src/strings.c -o build/test-settings
+	./build/test-settings

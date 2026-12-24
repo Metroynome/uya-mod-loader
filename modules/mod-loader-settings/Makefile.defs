@@ -1,0 +1,4 @@
+LIBRARY = none
+MODE = both
+REGIONS = ntscu pal ntscj
+EE_OBJS = main.o list.o menu-backend.o strings.o

@@ -1,3 +1,4 @@
+#include "reload.h"
 #include "modules/modmenu/include/modmenu.h"
 
 static const moduleApi_t* loader;
@@ -34,6 +35,9 @@ static void deactivate(void)
 
 int moduleInit(const moduleApi_t* api)
 {
+	const moduleReload_t* reload = moduleReloadFind(api);
+	if (reload)
+		reload->allow(0);
 	if (api->version < UYA_API_VERSION || api->size < sizeof(*api))
 		return -1;
 	loader = api;

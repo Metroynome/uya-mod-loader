@@ -5,7 +5,7 @@
 #define io       (moduleConfigApi())
 #define inConfig (*moduleConfigBusy())
 #ifndef MENU_CONFIG_WRITE
-#define MENU_CONFIG_WRITE configWrite
+#define MENU_CONFIG_WRITE moduleFileWrite
 #define CONFIG_DEFAULT_WRITE
 #endif
 
@@ -199,7 +199,7 @@ done:
 }
 
 #ifdef CONFIG_DEFAULT_WRITE
-static int configWrite(int fd, const void* data, int size)
+int moduleFileWrite(int fd, const void* data, int size)
 {
 	if (io->mode == UYA_MODE_CAMPAIGN)
 		return campaignConfigWrite(fd, data, size);

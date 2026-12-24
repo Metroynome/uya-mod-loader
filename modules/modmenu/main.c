@@ -1,3 +1,5 @@
+#include "loaderinfo.h"
+#include "reload.h"
 /* Shared menu core. Other modules own gameplay behavior; this module owns
  * registration, selection, input and drawing. No server connection is needed. */
 #include "modules/modmenu/include/modmenu.h"
@@ -632,7 +634,8 @@ static void draw(void)
 		menuBackendText(.53f, .52f, 0x8069cbf2, region);
 		menuBackendText(.14f, .575f, 0x8069cbf2, "Menu works without a server connection.");
 		menuBackendText(.13f, .66f, 0x8069cbf2, "D-pad: Browse settings / change values");
-		menuBackendText(.13f, .715f, 0x8069cbf2, "Enable mods in modules.txt, then restart.");
+		if (loader->findService(UYA_SETTINGS_SERVICE, 1))
+			menuBackendText(.13f, .715f, 0x8069cbf2, "Select + Start: Loader Settings");
 		drawFooter();
 		return;
 	}
@@ -780,6 +783,9 @@ static void deactivate(void)
 
 int moduleInit(const moduleApi_t* api)
 {
+	const moduleReload_t* reload = moduleReloadFind(api);
+	if (reload)
+		reload->allow(0);
 
 	if (api->version < UYA_API_VERSION || api->size < sizeof(*api))
 		return -1;
@@ -845,6 +851,22 @@ void moduleUpdate(void)
 		return;
 	}
 	pressed = buttons & ~previousButtons;
+	if (!modal && (buttons & UYA_SETTINGS_COMBO) == UYA_SETTINGS_COMBO && (pressed & UYA_SETTINGS_COMBO)) {
+		const loaderSettings_t* settings = loader->findService(UYA_SETTINGS_SERVICE, 1);
+		if (settings && settings->open()) {
+			menuBackendCapture(loader->mode);
+			previousButtons = buttons;
+			return;
+		}
+	}
+	if (moduleReloadPressed(buttons, previousButtons)) {
+		const moduleReload_t* reload = moduleReloadFind(loader);
+		if (reload && reload->request(1)) {
+			menuBackendCapture(loader->mode);
+			previousButtons = buttons;
+			return;
+		}
+	}
 	/* Thumbstick shortcuts belong to front-end menus, not gameplay.
      * In-game opening is exclusively through the pause-menu callback. */
 	if (loader->context != UYA_CONTEXT_ONLINE && (loader->mode == UYA_MODE_MULTIPLAYER ? level == 39 : level < 0) &&
@@ -855,6 +877,8 @@ void moduleUpdate(void)
 	}
 	previousButtons = buttons;
 	if (!opened) {
+		if (loader->mode == UYA_MODE_MULTIPLAYER && level == 39 && loader->context == UYA_CONTEXT_LOCAL)
+			menuBackendDrawHint();
 		if (buttons & closingButtons)
 			menuBackendCapture(loader->mode);
 		else {

@@ -1,4 +1,5 @@
 modmenu campaign,local
+mod-loader-settings campaign,local
 bios-warning campaign,local
 maploader local
 forge campaign,local

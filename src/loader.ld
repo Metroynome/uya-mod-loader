@@ -1,6 +1,6 @@
 ENTRY(campaignEntry)
 SECTIONS {
-    . = 0x000a0000;
+    . = DEFINED(PS2_LOADER) ? 0x000c8000 : 0x000a0000;
     /* Stable 12-word discovery block; the table itself follows the payload. */
     .discovery : {
         LONG(ABSOLUTE(moduleTable)) LONG(0x444c5955) LONG(1) LONG(48)

@@ -1,3 +1,4 @@
+#include "reload.h"
 #include "musicplayer.h"
 #include "modules/modmenu/include/modmenu.h"
 
@@ -798,6 +799,9 @@ static void deactivate(void)
  */
 int moduleInit(const moduleApi_t* api)
 {
+	const moduleReload_t* reload = moduleReloadFind(api);
+	if (reload)
+		reload->allow(musicCustomIdle);
 	musicLoader = api;
 	if (api->version < UYA_API_VERSION || api->size < sizeof(*api))
 		return -1;

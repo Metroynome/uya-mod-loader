@@ -1,6 +1,7 @@
 # Mod Menu and Bots permit online use; Forge and Map Loader stay offline.
-# Config list takes precedence over uya/modules.txt. Restart after editing.
+# Config list takes precedence over uya/modules.txt. Reload from an offline menu after editing.
 modmenu campaign,local,online
+mod-loader-settings campaign,local
 # Explicit regions avoid attempting unsupported NTSC-J multiplayer hooks.
 maploader.ntscu local
 maploader.pal local

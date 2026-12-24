@@ -14,7 +14,11 @@
 #define UYA_CONTEXT_LOCAL            (2)
 #define UYA_CONTEXT_ONLINE           (4)
 #define UYA_CONTEXT_ALL              (7)
+#ifdef UYA_PS2
+#define UYA_LOADER_DISCOVERY_ADDRESS (0x000c8000)
+#else
 #define UYA_LOADER_DISCOVERY_ADDRESS (0x000a0000)
+#endif
 #define UYA_LOADER_DISCOVERY_MAGIC   (0x444c5955)
 #define UYA_MODULE_DISCOVERY_MAGIC   (0x444d5955)
 #define UYA_DISCOVERY_VERSION        (1)
@@ -90,7 +94,7 @@ typedef struct moduleApi {
 	void (*flushCache)(int operation);
 	/* Services are discovered by ID and exact API version, not linked address.
      * publishService is valid only inside a module callback. The loader owns
-     * the registry; pointers remain valid until emulation restarts. */
+     * the registry; pointers remain valid until module reload or shutdown. */
 	int (*publishService)(u32 id, u32 version, const void* service);
 	const void* (*findService)(u32 id, u32 version);
 
@@ -102,7 +106,7 @@ typedef struct moduleApi {
 	int (*setLifecycle)(ModuleLifecycle activate, ModuleLifecycle deactivate);
 	int (*restrictContexts)(u32 contexts);
 	/* API 4: optional persistence, independent of Mod Menu.
-     * host0:uya/config/<mod>.<region>.ini; explicit synchronous operations. */
+     * uya/config/<mod>.<region>.ini on the selected device; explicit synchronous operations. */
 	int (*loadConfig)(const char* mod, const moduleConfigField_t* fields, int count);
 	int (*saveConfig)(const char* mod, const moduleConfigField_t* fields, int count);
 	/* Optional trailing field: check size before reading on older loaders. */

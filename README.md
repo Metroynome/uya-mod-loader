@@ -2,7 +2,7 @@
 
 A standalone module loader for Ratchet & Clank 3 / Up Your Arsenal, supporting
 campaign and Local Play. Based on the SM module loader, without heap-size edits.
-Modules load from PCSX2's host filesystem and receive addresses automatically.
+Modules load from PCSX2 HostFS or PS2 USB storage and receive addresses automatically.
 
 ## Install in PCSX2
 
@@ -19,6 +19,52 @@ and rebuilt version-4 module binaries; older binary formats are rejected.
 For source builds, use `build/dist/mod-loader.<region>.pnach` with your game's
 CRC and set the host root to `build/dist/hostfs`. Rebuilding replaces the packaged
 module list with the source copy from `hostfs/uya/config/modules.txt`.
+
+## PS2 test build
+
+Run `make ps2` with the UYA dependencies and sibling checkouts of
+`dl-mod-loader` and `librac4`. Override `DL_DIR` and `LIBRAC4_DIR` if needed.
+Copy `rac-mod-loader.elf` and the `uya/` and `dl/` folders from
+`build/dist/ps2/` to the USB root. Preserve existing configs when updating.
+No memory-card file is required. These paths still need hardware testing.
+
+- **Retail disc** - Insert the disc and launch `rac-mod-loader.elf` in
+  wLaunchELF. It selects UYA (NTSC-U, PAL or NTSC-J) or Deadlocked (NTSC-U,
+  PAL/Gladiator, NTSC-J or NTSC-K). The ELF contains both loaders and their
+  USB drivers. Each game reads its own `config/modules.txt` from its folder.
+- **Deadlocked** - The USB kit includes Mod Menu and Loader Settings for
+  all four regions. Press L3 + R3 at the main menu. This disc path installs
+  the campaign hook. Keep using the Deadlocked card installer for Multiplayer
+  if switching executables removes the hook.
+- **UYA** - The USB kit also includes Forge and Map Loader where supported.
+  The disc launcher reconnects the loader when switching between the main
+  menu and Multiplayer on NTSC-U and PAL. NTSC-J supports campaign only.
+- **OPL for UYA** - Enable cheats for UYA and copy the supplied `CHT/` files
+  to OPL's cheat folder. OPL picks the file by disc ID. All three read
+  `uya/loader.bin` from HostFS or USB. Keep the cheats and binary from the
+  same build. If OPL drops `mass:` before the first read, the cheat cannot
+  bootstrap the driver.
+
+Use the PS2 build offline. Returning to OPL or the Browser does not install
+the loader for another game launch.
+
+The loader checks `host0:uya` first and then `mass:/uya`. It uses the device
+with the first readable module list for files, settings and reloads. The PS2
+build reserves space starting at `0x000c8000`. The PNACH uses `0x000a0000`.
+Settings checks expanded RAM and OPL's signature. Without either signal, it
+infers a 32 MB emulator from HostFS or a console from USB.
+
+## Loader Settings and reload
+
+- Press **Select + Start** offline to open Settings, even without Mod Menu.
+- Use **X** to toggle a listed module and **Left/Right** to change where it runs.
+  Settings stays enabled. **Circle** saves and **Triangle** goes back.
+  The editor backs up the list as `modules.txt.bak` before saving.
+- From the campaign main menu or an offline multiplayer menu, press
+  **L1 + R1 + D-pad Left + Circle** to reload modules.
+  Wait for the gray progress bar to finish. Stop custom audio and wait for
+  map scanning to finish first. Active modules must support safe reload.
+- Restart for changes to the loader, cheat files or IOP driver.
 
 ## Enable modules
 
@@ -38,6 +84,7 @@ Edit `uya/config/modules.txt` (or `hostfs/uya/config/modules.txt` when building)
 
 ```text
 modmenu       campaign,local,online
+mod-loader-settings campaign,local
 bios-warning  campaign,local
 maploader     local
 forge         campaign,local
@@ -64,8 +111,8 @@ if entries resolve to the same binary, the first successful load wins.
 
 `uya/modules.txt` is a fallback when `uya/config/modules.txt` cannot be opened.
 Lists are not merged. The limit is **eight module images** and 2047 bytes of list
-text. Disabled entries consume no module slots. Restart after changing the list
-or replacing binaries.
+text. Disabled entries consume no module slots. Reload from an offline menu or restart after changing the list
+or replacing module binaries.
 
 ## Included modules
 

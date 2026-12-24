@@ -1,8 +1,8 @@
-/* UYA host module loader. No heap resizing or game allocator patches.
- * Flow: choose the current game's API -> read modules.txt once -> validate and
+/* UYA module loader. No heap resizing or game allocator patches.
+ * Flow: choose the current game's API -> read modules.txt -> validate and
  * load each image -> initialize/update only modules matching the active mode.
- * Memory: discovery at a0000; code, table and state follow. Modules start at
- * the aligned loader end, or at 02000000 when expanded EE RAM is available.
+ * Memory: discovery at 0x000a0000 (PNACH) or 0x000c8000 (PS2); code, table and state follow. Modules start at
+ * the aligned loader end, or at 0x02000000 when expanded EE RAM is available.
  */
 #include "module.h"
 #include "config.h"
@@ -10,15 +10,21 @@
 #include "platform.h"
 #include "strings.h"
 #include "requirements.h"
+#include "loaderinfo.h"
+#include "reload.h"
 
 #ifndef MODULE_START
 #define MODULE_START (((u32)_loader_end + 63) & ~63)
 #endif
+#ifdef UYA_PS2
+#define MODULE_END      (0x000ff800) /* Reserve the cheat-device bootstrap. */
+#else
 #define MODULE_END      (0x00100000)
+#endif
 #define EXTRA_RAM_START (0x02000000)
 #define EXTRA_RAM_END   (0x08000000)
 #define MODULE_LIMIT    (UYA_MODULE_LIMIT)
-#define LOADER_MAGIC    (0x554d4c40)
+#define LOADER_MAGIC    (0x554d4c41)
 #ifndef STATE
 #define STATE (&loaderState)
 #endif
@@ -57,6 +63,22 @@ typedef struct loaderState {
 	u32 currentModule; /* index + 1; zero outside callbacks */
 	moduleService_t services[8];
 	u32 poolStart, poolEnd;
+	/* 0x294 */ moduleReloadGuard_t guards[MODULE_LIMIT];
+	/* 0x2b4 */ u32 reloadable;
+	/* 0x2b8 */ u32 requested;
+	/* 0x2bc */ u32 progress;
+	/* 0x2c0 */ u32 total;
+	/* 0x2c4 */ u32 delay;
+	/* 0x2c8 */ u32 failed;
+	/* 0x2cc */ u32 offsets[MODULE_LIMIT];
+	/* 0x2ec */ u32 modes[MODULE_LIMIT];
+	/* 0x30c */ char list[UYA_LIST_BYTES];
+	/* 0xb0c */ loaderInfo_t info;
+	/* 0xb34 */ int (*rawOpen)(const char*, int, u16);
+	/* 0xb38 */ int usb;
+	/* 0xb3c */ int opl;
+	/* 0xb40 */ int expanded;
+	/* 0xb44 */ u32 usbAttempt;
 } loaderState_t;
 
 extern u8 _loader_end[];
@@ -65,6 +87,7 @@ extern void* GetSyscallHandler(int syscall);
 #ifdef _EE
 /* Linker-placed after the payload, never overwritten by recurring PNACH writes. */
 moduleTable_t moduleTable __attribute__((section(".loader.state")));
+typedef char checkLoaderLayout[sizeof(loaderState_t) - 4 == 0xb44 ? 1 : -1];
 static loaderState_t loaderState __attribute__((section(".loader.state")));
 #endif
 
@@ -103,6 +126,10 @@ static u32 modeContexts(u32 mode)
 
 static int moduleAllowed(const loadedModule_t* m)
 {
+#ifdef UYA_PS2
+	if (loaderApi.context == UYA_CONTEXT_ONLINE)
+		return 0;
+#endif
 	return !m->missing && (m->modes & STATE->mode) && (m->contexts & m->policy & loaderApi.context);
 }
 
@@ -153,9 +180,43 @@ static int publishService(u32 id, u32 version, const void* table)
 	return -1;
 }
 
+static void allowReload(moduleReloadGuard_t guard)
+{
+	u32 i = STATE->currentModule;
+	if (!i || i > STATE->count || STATE->modules[i - 1].initialized)
+		return;
+	STATE->guards[i - 1] = guard;
+	STATE->reloadable |= 1 << (i - 1);
+}
+
+static int requestReload(int submit)
+{
+	if (!STATE->listLoaded || STATE->configBusy || STATE->progress || !platformReloadMenu(&loaderApi))
+		return 0;
+	for (u32 i = 0; i < STATE->count; ++i) {
+		loadedModule_t* m = &STATE->modules[i];
+		if (!m->initialized)
+			continue;
+		if (!(STATE->reloadable & (1 << i)))
+			return 0;
+		if (m->active && STATE->guards[i] && !STATE->guards[i]())
+			return 0;
+	}
+	if (submit)
+		STATE->requested = 1;
+	return 1;
+}
+
+static const moduleReload_t reloadService = {allowReload, requestReload};
+static const loaderInfo_t* getLoaderInfo(void);
 static const void* findService(u32 id, u32 version)
 {
 	u32 i;
+	if (id == UYA_LOADER_INFO_SERVICE && version == 1)
+		return getLoaderInfo();
+	if (id == UYA_RELOAD_SERVICE && version == 1)
+		return &reloadService;
+
 	for (i = 0; i < 8; ++i) {
 		moduleService_t* s = &STATE->services[i];
 		if (s->id == id && s->version == version && s->owner && moduleAllowed(&STATE->modules[s->owner - 1]))
@@ -188,6 +249,7 @@ static void syncCode(void)
 	loaderApi.flushCache(2);
 }
 
+#ifndef UYA_PS2
 static void installExceptionHandler(void)
 {
 	u8* memory = (u8*)EXCEPTION_ADDRESS;
@@ -233,6 +295,7 @@ static void installExceptionHandler(void)
 	printf("loader: exception handler installed\n");
 }
 
+#endif
 static int validPath(const char* path)
 {
 	const char* start = path;
@@ -258,7 +321,7 @@ static int validEntry(u32 offset, u32 size)
 	return offset == UYA_MODULE_NO_ENTRY || (!(offset & 3) && offset >= sizeof(moduleDiscovery_t) && offset < size);
 }
 
-/* A small monotonic allocator: successful loads retain their slots until restart.
+/* A small monotonic allocator: slots are reclaimed together on reload.
  * Failed loads never consume space. No game heap edits or per-module addresses. */
 static u32 nextModuleAddress(u32 size)
 {
@@ -272,6 +335,17 @@ static u32 nextModuleAddress(u32 size)
 		address = EXCEPTION_ADDRESS + EXCEPTION_MEMORY_SIZE;
 	return address;
 }
+
+#ifdef UYA_DISC_BOOT
+void discPrepareSwitch(int mp);
+
+u32 discResidentEnd(void)
+{
+	if (STATE->magic == LOADER_MAGIC && STATE->poolStart == MODULE_START)
+		return nextModuleAddress(1);
+	return MODULE_START;
+}
+#endif
 
 static int validHeader(const moduleHeader_t* h)
 {
@@ -412,7 +486,7 @@ static void loadModule(const char* name, u32 modes, char names[MODULE_LIMIT][112
 	}
 	/* First successfully loaded, enabled entry wins; aliases cannot run twice. */
 	for (i = 0; i < STATE->count; ++i) {
-		if (sameText(filename, names[i])) {
+		if (sameText(filename, names ? names[i] : MODULE_TABLE->entries[i].name)) {
 			printf("loader: duplicate module skipped: %s\n", name);
 			return;
 		}
@@ -461,7 +535,8 @@ static void loadModule(const char* name, u32 modes, char names[MODULE_LIMIT][112
 		return;
 	}
 	module = &STATE->modules[STATE->count++];
-	strcpy(names[STATE->count - 1], filename);
+	if (names)
+		strcpy(names[STATE->count - 1], filename);
 	module->address = address;
 	module->size = header.memorySize;
 	module->update = 0;
@@ -556,26 +631,72 @@ static int parseModuleLine(char* line, char** name, u32* modes)
 	return validPath(*name) && strlen(*name) <= 96 ? 1 : -1;
 }
 
-/* Read once per boot. Accept LF/CRLF, blank lines and // comments. */
-static int loadModuleList(void)
+/* Redirect only UYA files. Keep the source pinned during a reload. */
+static int storageOpen(const char* path, int flags, u16 mode)
 {
-	char list[2048], names[MODULE_LIMIT][112]; /* Startup-only list and duplicate names. */
-	char *line, *next, *name;
-	u32 modes, lineNumber = 0;
-	int parsed;
+	char local[256];
+	const char* prefix = STATE->usb ? "host0:uya/" : "mass:/uya/";
+	int i = 0;
+	while (prefix[i] && path[i] == prefix[i])
+		++i;
+	if (prefix[i])
+		return STATE->rawOpen(path, flags, mode);
+	if (strlen(path) >= sizeof(local))
+		return -1;
+	strcpy(local, STATE->usb ? "mass:/uya/" : "host0:uya/");
+	strcpy(local + i, path + i);
+	return STATE->rawOpen(local, flags, mode);
+}
+
+static const loaderInfo_t* getLoaderInfo(void)
+{
+	loaderInfo_t* info = &STATE->info;
+	u32 next = nextModuleAddress(1);
+	info->table = MODULE_TABLE;
+	info->root = STATE->usb ? "mass:/uya" : "host0:uya";
+#ifdef _EE
+	info->write = moduleFileWrite;
+#endif
+	info->platform = STATE->expanded ? "PCSX2 expanded" :
+	                 STATE->opl < 0 ? "OPL signature" : STATE->opl ? "PS2 OPL" : STATE->usb ? "PS2 USB" : "PCSX2 32 MB";
+	info->capacity = STATE->poolEnd - STATE->poolStart;
+	info->available = next < STATE->poolEnd ? STATE->poolEnd - next : 0;
+	info->contexts = UYA_MODULE_REGION == 3 ? UYA_CONTEXT_CAMPAIGN : UYA_CONTEXT_ALL;
+#ifdef UYA_PS2
+	info->contexts &= ~UYA_CONTEXT_ONLINE;
+#endif
+	info->parse = parseModuleLine;
+	info->resolve = resolveModuleName;
+	return info;
+}
+
+/* Accept LF/CRLF, blank lines and // comments. */
+static int readModuleList(char* list, u32 capacity)
+{
 	u32 size = 0;
-	int fd = fileOpen("host0:uya/config/modules.txt", 1, 0);
-	int count = 0, valid = 1;
-	/* The config list wins; the root list is a fallback, never merged. */
-	if (fd < 0)
-		fd = fileOpen("host0:uya/modules.txt", 1, 0);
+	const char* paths[] = {
+		"host0:uya/config/modules.txt", "host0:uya/modules.txt",
+		"mass:/uya/config/modules.txt", "mass:/uya/modules.txt"
+	};
+	int fd = -1, count = 0, valid = 1;
+	int first = STATE->listLoaded && STATE->usb ? 2 : 0;
+	int end = STATE->listLoaded ? first + 2 : 4;
+	const char* path = 0;
+	for (int i = first; i < end; ++i) {
+		path = paths[i];
+		fd = STATE->rawOpen(path, 1, 0);
+		if (fd >= 0) {
+			STATE->usb = i >= 2;
+			break;
+		}
+	}
 	if (fd < 0) {
 		printf("loader: modules.txt unavailable (%d)\n", fd);
 		return 0;
 	}
-	while (size < sizeof(list) - 1) {
-		count = fileRead(fd, list + size, sizeof(list) - 1 - size);
-		if (count < 0 || (u32)count > sizeof(list) - 1 - size) {
+	while (size < capacity - 1) {
+		count = fileRead(fd, list + size, capacity - 1 - size);
+		if (count < 0 || (u32)count > capacity - 1 - size) {
 			valid = 0;
 			break;
 		}
@@ -583,7 +704,7 @@ static int loadModuleList(void)
 			break;
 		size += count;
 	}
-	if (size == sizeof(list) - 1 && !atEnd(fd))
+	if (size == capacity - 1 && !atEnd(fd))
 		valid = 0;
 	if (fileClose(fd) < 0)
 		valid = 0;
@@ -592,6 +713,22 @@ static int loadModuleList(void)
 		return 0;
 	}
 	list[size] = 0;
+	STATE->info.listPath = path;
+	return 1;
+}
+
+static int loadModuleList(void)
+{
+	char* list = STATE->list;
+	char *line, *next, *name;
+	u32 modes, lineNumber = 0;
+	int parsed;
+	if (!readModuleList(list, sizeof(STATE->list)))
+		return 0;
+#ifndef UYA_PS2
+	if (!STATE->opl)
+		installExceptionHandler();
+#endif
 	line = list;
 	while (*line) {
 		next = strchr(line, '\n');
@@ -602,11 +739,120 @@ static int loadModuleList(void)
 		if (parsed < 0)
 			printf("loader: invalid modules.txt line %u (expected path and contexts or 0..3)\n", lineNumber);
 		else if (parsed && modes)
-			loadModule(name, modes, names);
+			loadModule(name, modes, 0);
 		if (!next)
 			break;
 		line = next;
 	}
+	return 1;
+}
+
+/* Validate the new list before dropping any hooks. The list stays in the
+ * resident loader while the module pool is reused one image at a time. */
+static int prepareReload(void)
+{
+	char* line = STATE->list;
+	char filename[112];
+	u32 available = STATE->poolEnd - STATE->poolStart;
+	STATE->total = 0;
+	if (!readModuleList(line, sizeof(STATE->list)))
+		return 0;
+	while (*line) {
+		char *next = strchr(line, '\n'), *name;
+		u32 modes;
+		if (next)
+			*next++ = 0;
+		int parsed = parseModuleLine(line, &name, &modes);
+		if (parsed < 0)
+			return 0;
+		if (parsed && modes) {
+			int valid = resolveModuleName(name, filename);
+			if (valid < 0)
+				return 0;
+			if (valid) {
+				u32 i = STATE->total;
+				char path[128];
+				moduleHeader_t header;
+				strcpy(path, "host0:uya/mods/");
+				strcat(path, filename);
+				int fd = fileOpen(path, 1, 0);
+				if (fd < 0)
+					return 0;
+				int read = readExact(fd, &header, sizeof(header));
+				if (fileClose(fd) < 0 || !read || !validHeader(&header))
+					return 0;
+				if ((header.modes & UYA_REQUIRE_EXTRA_RAM) && STATE->poolStart != EXTRA_RAM_START) {
+					if (!next)
+						break;
+					line = next;
+					continue;
+				}
+				u32 required = (modes & NAMED_CONTEXTS) ? ((modes & 1) | (modes & 6 ? 2 : 0)) : modes;
+				if (i >= MODULE_LIMIT || (required & ~header.modes) || header.memorySize > available)
+					return 0;
+				available = (available - header.memorySize) & ~63;
+				STATE->offsets[i] = name - STATE->list;
+				STATE->modes[i] = modes;
+				++STATE->total;
+			}
+		}
+		if (!next)
+			break;
+		line = next;
+	}
+	return 1;
+}
+
+static void clearModules(void)
+{
+	moduleRequirementsShutdown();
+	for (u32 i = STATE->count; i; --i) {
+		loadedModule_t* m = &STATE->modules[i - 1];
+		STATE->currentModule = i;
+		if (m->active && m->deactivate)
+			m->deactivate();
+	}
+	STATE->currentModule = 0;
+	for (u32 i = 0; i < STATE->count; ++i) {
+		loadedModule_t* m = &STATE->modules[i];
+		memset((void*)m->address, 0, m->size);
+	}
+	memset(STATE->modules, 0, sizeof(STATE->modules));
+	memset(STATE->services, 0, sizeof(STATE->services));
+	memset(STATE->guards, 0, sizeof(STATE->guards));
+	STATE->reloadable = STATE->count = MODULE_TABLE->count = 0;
+	memset(MODULE_TABLE->entries, 0, sizeof(MODULE_TABLE->entries));
+	moduleRequirementsReset(STATE->poolStart == EXTRA_RAM_START);
+	syncCode();
+}
+
+static int reloadTick(void)
+{
+	if (!STATE->progress) {
+		if (!STATE->requested)
+			return 0;
+		STATE->requested = 0;
+		if (!requestReload(0))
+			return 0;
+		STATE->failed = !prepareReload();
+		if (!STATE->failed)
+			clearModules();
+		else
+			STATE->total = 0;
+		STATE->progress = 1;
+		STATE->delay = 0;
+	} else if (STATE->progress <= STATE->total) {
+		u32 i = STATE->progress++ - 1;
+		u32 before = STATE->count;
+		loadModule(STATE->list + STATE->offsets[i], STATE->modes[i], 0);
+		if (STATE->count == before)
+			STATE->failed = 1;
+	} else if (++STATE->delay >= (STATE->failed ? 120 : 35) || !platformReloadMenu(&loaderApi)) {
+		moduleRequirementsShutdown();
+		STATE->progress = 0;
+		return 0;
+	}
+	moduleReloadDraw(STATE->progress, STATE->total + 1, STATE->failed);
 	return 1;
 }
 
@@ -625,12 +871,31 @@ void loaderTick(u32 layout)
 		MODULE_TABLE->version = 1;
 		MODULE_TABLE->entrySize = sizeof(moduleInfo_t);
 		MODULE_TABLE->magic = UYA_MODULE_TABLE_MAGIC;
-		selectModulePool(platformMemorySize());
+		u32 memorySize = platformMemorySize();
+		STATE->expanded = memorySize == EXTRA_RAM_END;
+		selectModulePool(memorySize);
 		moduleRequirementsReset(STATE->poolStart == EXTRA_RAM_START);
+#ifdef _EE
+		for (volatile u32* p = (volatile u32*)0x00084000; p < (volatile u32*)0x00096c88; ++p)
+			if (p[0] == 0x4d614730 && p[1] == 0x4d616731) {
+				const char* disc = UYA_MODULE_REGION == 1 ? "SCUS_973.53" :
+				                   UYA_MODULE_REGION == 2 ? "SCES_524.56" : "SCPS_150.84";
+				const volatile char* id = (const volatile char*)p + 0x16c;
+				u32 start = p[0x164 / 4], end = p[0x168 / 4];
+				int j = 0;
+				while (j < 11 && id[j] == disc[j])
+					++j;
+				STATE->opl = j == 11 && start >= 0x00097000 && start < end && !((start | end) & 63) ? 1 : -1;
+				break;
+			}
+#endif
 		STATE->magic = LOADER_MAGIC;
 	}
 	if (!platformReady(layout))
 		return;
+#ifdef UYA_DISC_BOOT
+	discPrepareSwitch(layout == UYA_MODE_MULTIPLAYER);
+#endif
 	/* Check the level against the resident SDK layout. The campaign main menu
      * (-1) is supported; unrecognized/pre-load states still defer callbacks.
      * The multiplayer lobby (0x27) is a valid multiplayer mode. */
@@ -640,6 +905,8 @@ void loaderTick(u32 layout)
 	STATE->busy = 1;
 	STATE->mode = mode;
 	platformApi(&loaderApi, mode);
+	STATE->rawOpen = loaderApi.open;
+	loaderApi.open = storageOpen;
 	loaderApi.size = sizeof(loaderApi);
 	loaderApi.context = platformContext(mode);
 	loaderApi.setLifecycle = setLifecycle;
@@ -648,11 +915,30 @@ void loaderTick(u32 layout)
 	loaderApi.findService = findService;
 	loaderApi.loadConfig = moduleConfigLoad;
 	loaderApi.saveConfig = moduleConfigSave;
-	installExceptionHandler();
-
-	/* A missing list can be retried on a later tick. Once accepted, restart
-     * emulation to change modules: arbitrary patches cannot safely be undone.
-     */
+#ifdef UYA_PS2
+	/* The game may restart the IOP when changing cores. */
+	if (STATE->usbAttempt != mode && (!STATE->listLoaded || STATE->usb)) {
+		extern int startUsbDriver(u32 mode);
+		int fd = fileOpen("host0:uya/config/modules.txt", 1, 0);
+		if (fd < 0)
+			fd = fileOpen("host0:uya/modules.txt", 1, 0);
+		if (fd < 0)
+			fd = STATE->rawOpen("mass:/uya/config/modules.txt", 1, 0);
+		if (fd < 0)
+			fd = STATE->rawOpen("mass:/uya/modules.txt", 1, 0);
+		if (fd >= 0)
+			fileClose(fd);
+		else if (loaderApi.context != UYA_CONTEXT_ONLINE) {
+			startUsbDriver(mode);
+			STATE->retryTicks = 60;
+		}
+		STATE->usbAttempt = mode;
+	}
+#endif
+	if (reloadTick()) {
+		STATE->busy = 0;
+		return;
+	}
 	if (!STATE->listLoaded && !STATE->retryTicks) {
 		printf("loader: starting region %u, mode %u\n", loaderApi.region, mode);
 		printf("loader: module pool %08x-%08x\n", STATE->poolStart, STATE->poolEnd - 1);

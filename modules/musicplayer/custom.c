@@ -1,3 +1,4 @@
+#include "loaderinfo.h"
 #include "musicplayer.h"
 #include "modules/forge/include/forge.h"
 #include "decoders/decoder.h"
@@ -170,13 +171,14 @@ int musicCustomScan(void)
 			scanState = 5;
 			return 0;
 		}
+		request[0] = loaderUsesUsb(musicLoader) ? 2 : 1;
 		if (!rpcRequest(1, 64, sizeof(reply)))
 			goto failed;
 		scanState = 2;
 		return 0;
 	}
 	if (scanState == 5) {
-		const char* path = "host0:uya/mods/utils/mapscan.irx";
+		const char* path = loaderUsesUsb(musicLoader) ? "mass:/uya/mods/utils/mapscan.irx" : "host0:uya/mods/utils/mapscan.irx";
 		int i;
 		if (!client.server)
 			goto failed;
@@ -621,4 +623,17 @@ void musicCustomClose(void)
 		closing = 1;
 		musicBackendCommand(0x2f, 4, &handle, streamClosed, generation);
 	}
+}
+
+/*
+ * NAME : musicCustomIdle
+ * DESCRIPTION : Check that no audio stream or directory request owns module memory.
+ * NOTES :
+ * ARGS :
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+int musicCustomIdle(void)
+{
+	return !streamPending && !opened && !closing && (!scanState || !rpcBusy());
 }

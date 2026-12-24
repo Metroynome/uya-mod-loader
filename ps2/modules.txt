@@ -1,0 +1,5 @@
+modmenu campaign,local
+mod-loader-settings campaign,local
+forge campaign,local
+maploader.ntscu local
+maploader.pal local

@@ -28,6 +28,8 @@
 #define BOOT_IDLE_STORE (0xaf828dd8)
 #endif
 #define PAUSE_WORD(a) (*(volatile u32*)(a))
+#define MP_MENU_TABLE (0x01c5c064)
+#define MP_ACTIVE_STACK (0x01c5c110)
 #if UYA_MODULE_REGION == 3
 #define CAMPAIGN_SHIFT (-4)
 #else
@@ -656,6 +658,24 @@ void menuBackendDeactivate(void)
 	campaignActive = 0;
 	campaignOpen = 0;
 	pauseOpen = 0;
+}
+
+void menuBackendDrawHint(void)
+{
+#if UYA_MODULE_REGION != 3
+	const char* hint = "Press L3 + R3 to open Mod Menu";
+	/* Only the topmost menu owns the screen, including confirmation dialogs. */
+	for (int i = 2; i >= 0; --i) {
+		u32 current = PAUSE_WORD(MP_ACTIVE_STACK + i * 4);
+		if (!current)
+			continue;
+		if (current == PAUSE_WORD(MP_MENU_TABLE + 23 * 4))
+			menuBackendText(.96f - menuBackendWidth(hint), .01f, 0x80ffffff, hint);
+		else if (current == PAUSE_WORD(MP_MENU_TABLE + 24 * 4))
+			menuBackendText(.5f - menuBackendWidth(hint) * .5f, .91f, 0x80ffffff, hint);
+		break;
+	}
+#endif
 }
 
 /* Measure the same font and scale used by menuBackendText. */

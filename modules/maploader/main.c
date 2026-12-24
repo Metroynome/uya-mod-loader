@@ -1,3 +1,4 @@
+#include "reload.h"
 /* Standalone Custom Maps tab. Map selection is independent of menu internals;
  * file IO and game hooks live in files.c and multiplayer.c respectively. */
 #include "modules/modmenu/include/modmenu.h"
@@ -405,8 +406,16 @@ static void deactivate(void)
 	mapScanRelease();
 }
 
+static int canReload(void)
+{
+	return !mapLoading() && !mapScanActive() && mapDirectoryIdle();
+}
+
 int moduleInit(const moduleApi_t* api)
 {
+	const moduleReload_t* reload = moduleReloadFind(api);
+	if (reload)
+		reload->allow(canReload);
 	if (api->version < UYA_API_VERSION || api->size < sizeof(*api))
 		return -1;
 	mapApi = api;

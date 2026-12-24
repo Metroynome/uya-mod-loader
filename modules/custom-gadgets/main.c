@@ -1,3 +1,4 @@
+#include "reload.h"
 #include "module.h"
 #include <libuya/game.h>
 #include <libuya/map.h>
@@ -124,6 +125,9 @@ static void leaveMap(void)
  */
 int moduleInit(const moduleApi_t* api)
 {
+	const moduleReload_t* reload = moduleReloadFind(api);
+	if (reload)
+		reload->allow(0);
 	if (!api || api->version < UYA_API_VERSION || api->size < sizeof(*api)) {
 		return -1;
 	}

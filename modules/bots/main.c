@@ -1,3 +1,4 @@
+#include "reload.h"
 #include "module.h"
 #include "modules/modmenu/include/modmenu.h"
 #include <libuya/game.h>
@@ -222,6 +223,9 @@ static int onlineCompatible(void)
 
 int moduleInit(const moduleApi_t* api)
 {
+	const moduleReload_t* reload = moduleReloadFind(api);
+	if (reload)
+		reload->allow(0);
 	if (api->version < UYA_API_VERSION || api->size < sizeof(*api))
 		return -1;
 	loader = api;

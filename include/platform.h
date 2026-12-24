@@ -9,4 +9,5 @@ u32 platformContext(u32 mode);
 u32 platformMemorySize(void);
 int platformReady(u32 mode);
 void platformApi(moduleApi_t* api, u32 mode);
+int platformReloadMenu(const moduleApi_t* api);
 #endif

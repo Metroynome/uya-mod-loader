@@ -1,3 +1,4 @@
+#include "loaderinfo.h"
 /* Resident NTSC-U/PAL multiplayer SDK entry points, shared by both regions. */
 #include "maploader.h"
 #include <sifrpc.h>
@@ -124,6 +125,7 @@ int mapDirectoryReady(void)
 
 int mapDirectoryRequest(int command)
 {
+	request[0] = loaderUsesUsb(mapApi) ? 2 : 1;
 	if (callRpc(&client, command, SIF_RPC_M_NOWAIT, request, sizeof(request), &reply, sizeof(reply), 0, 0) < 0)
 		return 0;
 	return 1;

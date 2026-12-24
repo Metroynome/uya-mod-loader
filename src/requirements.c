@@ -1,4 +1,5 @@
 #include "requirements.h"
+#include "reload.h"
 #include "config.h"
 #include "strings.h"
 #include "modules/modmenu/include/modmenu.h"
@@ -195,4 +196,44 @@ void moduleRequirementsTick(void)
 			menuBackendRelease();
 	}
 	previousButtons = buttons;
+}
+
+
+/*
+ * NAME : moduleRequirementsShutdown
+ * DESCRIPTION : Release input and modal state before replacing modules.
+ * NOTES :
+ * ARGS :
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+void moduleRequirementsShutdown(void)
+{
+	if (ownsModal && menu)
+		menu->setModal(0);
+	menuBackendDeactivate();
+	menu = 0;
+	ownsModal = ownsFallback = closingButtons = 0;
+}
+
+/*
+ * NAME : moduleReloadDraw
+ * DESCRIPTION : Show reload progress while module renderers are unavailable.
+ * NOTES :
+ * ARGS :
+ * RETURN :
+ * AUTHOR : Troy "Metroynome" Pruitt
+ */
+void moduleReloadDraw(u32 progress, u32 total, int failed)
+{
+	u32 mode = moduleConfigApi()->mode;
+	if (!menuBackendReady(mode))
+		return;
+	menuBackendCapture(mode);
+	menuBackendBox(0, 0, 1, 1, 0x50000000);
+	menuBackendBox(.21f, .395f, .58f, .21f, 0x8018608f);
+	menuBackendBox(.22f, .405f, .56f, .19f, 0x80123251);
+	menuBackendText(.25f, .431f, 0x8069cbf2, failed ? "Check modules.txt and files" : "Reloading modules...");
+	menuBackendBox(.25f, .52f, .50f, .035f, 0x8004223f);
+	menuBackendBox(.25f, .52f, .50f * progress / total, .035f, UYA_PROGRESS_COLOR);
 }
